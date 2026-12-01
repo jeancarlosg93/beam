@@ -15,6 +15,19 @@ ApplicationWindow {
     Material.foreground: theme.colors.foreground; Material.roundedScale: theme.radius
     property bool allowClose: false
     readonly property color modalScrim: "#99000000"
+    // Chromecast preparation note for a playlist row; empty when nothing to say.
+    function castNote(item) {
+        if (backend.localOutput || !item) return ""
+        switch (item.castStatus) {
+        case "needed": return qsTr("Needs preparing for Chromecast")
+        case "queued": return qsTr("Waiting to prepare for Chromecast")
+        case "preparing": return qsTr("Preparing for Chromecast · %1%").arg(Math.floor((item.castProgress || 0)*100))
+        case "ready": return qsTr("Prepared for Chromecast")
+        case "failed": return qsTr("Preparing for Chromecast failed")
+        }
+        return ""
+    }
+    function castPending() { return backend.playlist.some(i => i.castStatus === "needed" || i.castStatus === "failed") }
     function titleAt(i) { return i >= 0 && i < backend.playlist.length ? backend.playlist[i].title : qsTr("No media selected") }
     function openPlaylist() { if (backend.dirty) discard.open(); else backend.choosePlaylist("open") }
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: help.open() }
@@ -135,7 +148,12 @@ ApplicationWindow {
                                 ColumnLayout {
                                     anchors.fill: parent; anchors.topMargin: 5; anchors.bottomMargin: 5; spacing: 2
                                     Label { text: row.modelData.title; elide: Text.ElideRight; Layout.fillWidth: true; font.weight: row.index === backend.current && backend.mediaActive ? Font.DemiBold : Font.Normal; color: row.modelData.missing ? theme.colors.red : theme.colors.foreground }
-                                    Label { text: row.modelData.missing ? qsTr("File missing · Relink in settings") : row.modelData.path; elide: Text.ElideMiddle; Layout.fillWidth: true; color: theme.colors.light_foreground; font.pixelSize: theme.fontSize-1 }
+                                    Label {
+                                        objectName: "castNote"+row.index
+                                        text: row.modelData.missing ? qsTr("File missing · Relink in settings") : win.castNote(row.modelData) || row.modelData.path
+                                        elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: theme.fontSize-1
+                                        color: !row.modelData.missing && row.modelData.castStatus === "failed" && !backend.localOutput ? theme.colors.red : theme.colors.light_foreground
+                                    }
                                 }
                                 MouseArea { objectName: "cueRow"+row.index; anchors.fill: parent; onClicked: backend.cue(row.index) }
                             }
@@ -321,11 +339,17 @@ ApplicationWindow {
                         }
                         Label {
                             visible: !backend.localOutput; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                            text: qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen.") + (backend.volumeFixed ? " " + qsTr("This receiver’s volume is set with the TV remote.") : "")
+                            text: qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen.") + (backend.cueItem.castStatus && !["ok","unknown"].includes(backend.cueItem.castStatus) ? " " + qsTr("This video is converted to a Chromecast-ready copy before playing; the original is untouched.") : "") + (backend.volumeFixed ? " " + qsTr("This receiver’s volume is set with the TV remote.") : "")
                             color: theme.colors.light_foreground; font.pixelSize: theme.fontSize-1
                         }
                         Flow {
                             Layout.fillWidth: true; Layout.topMargin: 2; spacing: 8
+                            BeamButton {
+                                objectName: "prepareCue"
+                                visible: !backend.localOutput && ["needed","failed","queued","preparing"].includes(backend.cueItem.castStatus)
+                                text: ["queued","preparing"].includes(backend.cueItem.castStatus) ? qsTr("Cancel preparing") : qsTr("Prepare for Chromecast")
+                                onClicked: ["queued","preparing"].includes(backend.cueItem.castStatus) ? backend.cancelCastPrep(backend.cueIndex) : backend.prepareForCast(backend.cueIndex)
+                            }
                             BeamButton { text: qsTr("Relink cue…"); enabled: backend.cueIndex >= 0; onClicked: backend.choosePlaylist("relink") }
                             BeamButton { text: qsTr("Reset cue settings"); enabled: backend.cueIndex >= 0; onClicked: backend.resetCueSettings() }
                         }
@@ -382,6 +406,7 @@ ApplicationWindow {
                             BeamButton { text: qsTr("Import M3U…"); onClicked: win.openPlaylist() }
                             BeamButton { text: qsTr("Export M3U…"); onClicked: backend.choosePlaylist("export") }
                             BeamButton { text: qsTr("Shuffle"); onClicked: backend.shuffle() }
+                            BeamButton { visible: !backend.localOutput; text: qsTr("Prepare all for Chromecast"); enabled: win.castPending(); onClicked: backend.prepareAllForCast() }
                         }
                     }
 

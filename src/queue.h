@@ -11,6 +11,13 @@ struct QueueItem {
   int volume = -1;
   QString audio = "auto", subtitle = "no", aspect = "preserve";
   QVariantList tracks;
+  // Chromecast Default Media Receiver compatibility, from the last probe.
+  // Unknown items are sent unchanged, as before probing existed.
+  bool castKnown = false, castContainerOk = false, castVideoOk = false,
+       castAudioOk = false, castHasAudio = false;
+  bool castCompatible() const {
+    return !castKnown || (castContainerOk && castVideoOk && castAudioOk);
+  }
   QJsonObject json() const;
 };
 // Owns playlist data and a single asynchronous probe, independent of audience

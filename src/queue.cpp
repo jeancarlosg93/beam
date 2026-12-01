@@ -5,6 +5,50 @@
 #include <QTimer>
 #include <QUuid>
 #include <cmath>
+// Conservative subset every Cast video receiver decodes: H.264 8-bit 4:2:0 up
+// to 1080p (or VP8 in WebM) with AAC/MP3 (Opus/Vorbis in WebM). Anything else
+// is prepared into such an MP4 before casting.
+static void classifyForCast(QueueItem &item, const QJsonObject &data) {
+  const QString format = data["format"].toObject()["format_name"].toString();
+  const QString suffix = QFileInfo(item.path).suffix().toLower();
+  const bool mp4 = format.startsWith("mov,mp4") &&
+                   (suffix == "mp4" || suffix == "m4v");
+  const bool webm = format.contains("webm") && suffix == "webm";
+  QJsonObject video, audio;
+  for (const auto &v : data["streams"].toArray()) {
+    const auto s = v.toObject();
+    const auto type = s["codec_type"].toString();
+    if (type == "video" && video.isEmpty() &&
+        !s["disposition"].toObject()["attached_pic"].toInt())
+      video = s;
+    else if (type == "audio" && audio.isEmpty())
+      audio = s;
+  }
+  const QString vcodec = video["codec_name"].toString();
+  const QString pix = video["pix_fmt"].toString();
+  const QString profile = video["profile"].toString();
+  const int w = video["width"].toInt(), h = video["height"].toInt();
+  const bool size = qMax(w, h) <= 1920 && qMin(w, h) <= 1080;
+  const bool h264 =
+      vcodec == "h264" && (pix == "yuv420p" || pix == "yuvj420p") &&
+      (profile == "High" || profile == "Main" || profile == "Baseline" ||
+       profile == "Constrained Baseline");
+  const QString acodec = audio["codec_name"].toString();
+  item.castKnown = true;
+  item.castHasAudio = !audio.isEmpty();
+  item.castVideoOk = video.isEmpty() || (h264 && size);
+  item.castAudioOk = audio.isEmpty() || acodec == "aac" || acodec == "mp3";
+  item.castContainerOk = mp4;
+  if (webm) {
+    // WebM is accepted as is only with WebM codecs; otherwise it becomes MP4.
+    const bool vp8 = video.isEmpty() || (vcodec == "vp8" && size);
+    const bool webmAudio =
+        audio.isEmpty() || acodec == "opus" || acodec == "vorbis";
+    item.castContainerOk = vp8 && webmAudio;
+    if (item.castContainerOk)
+      item.castVideoOk = item.castAudioOk = true;
+  }
+}
 QJsonObject QueueItem::json() const {
   return {{"id", id},         {"path", path},   {"start", start},
           {"volume", volume}, {"audio", audio}, {"subtitle", subtitle},
@@ -24,6 +68,7 @@ MediaQueue::MediaQueue(QObject *parent) : QObject(parent) {
               data["format"].toObject()["duration"].toString().toDouble(&known);
           item.duration =
               known && std::isfinite(duration) && duration >= 0 ? duration : -1;
+          classifyForCast(item, data);
           int aid = 0, sid = 0;
           for (const auto &v : data["streams"].toArray()) {
             const auto s = v.toObject();
@@ -136,6 +181,7 @@ void MediaQueue::probeNext() {
     return;
   }
   items[i].tracks.clear();
+  items[i].castKnown = false;
   m_probePath = items[i].path;
   const int generation = ++m_probeGeneration;
   m_probe.start("ffprobe", {"-v", "error", "-show_format", "-show_streams",

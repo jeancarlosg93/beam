@@ -1,0 +1,211 @@
+#include "castprep.h"
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
+
+// Bump when the recipe changes so older copies are not reused.
+static const char *kRecipe = "1";
+static const char *kRenderNode = "/dev/dri/renderD128";
+
+CastPrep::CastPrep(QObject *parent) : QObject(parent) {
+  m_ffmpeg.setProcessChannelMode(QProcess::SeparateChannels);
+  connect(&m_ffmpeg, &QProcess::readyReadStandardOutput, this, &CastPrep::read);
+  connect(&m_ffmpeg, &QProcess::readyReadStandardError, this, [this] {
+    m_errors = (m_errors + m_ffmpeg.readAllStandardError()).right(2000);
+  });
+  connect(&m_ffmpeg, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+          this, [this](int code, QProcess::ExitStatus status) {
+            finish(status == QProcess::NormalExit ? code : -1);
+          });
+  connect(&m_ffmpeg, &QProcess::errorOccurred, this,
+          [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+              finish(-2);
+          });
+  // Interrupted conversions never become usable copies.
+  QDir dir(cacheDirectory());
+  for (const auto &part : dir.entryList({"*.part"}, QDir::Files))
+    dir.remove(part);
+}
+CastPrep::~CastPrep() {
+  disconnect(&m_ffmpeg, nullptr, this, nullptr);
+  m_jobs.clear();
+  if (m_ffmpeg.state() != QProcess::NotRunning) {
+    m_ffmpeg.kill();
+    m_ffmpeg.waitForFinished(2000);
+  }
+  if (!m_job.id.isEmpty())
+    QFile::remove(m_job.output + ".part");
+}
+QString CastPrep::cacheDirectory() {
+  const QString custom = qEnvironmentVariable("BEAM_CAST_CACHE");
+  return custom.isEmpty()
+             ? QStandardPaths::writableLocation(
+                   QStandardPaths::GenericCacheLocation) +
+                   "/beam/chromecast"
+             : custom;
+}
+QString CastPrep::output(const QueueItem &item) const {
+  const QFileInfo info(item.path);
+  const QByteArray key =
+      (info.absoluteFilePath() + '\n' + QString::number(info.size()) + '\n' +
+       QString::number(info.lastModified().toMSecsSinceEpoch()) + '\n' +
+       kRecipe)
+          .toUtf8();
+  return cacheDirectory() + "/" +
+         QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex() +
+         ".mp4";
+}
+bool CastPrep::prepared(const QueueItem &item) const {
+  return QFileInfo(output(item)).size() > 0;
+}
+QString CastPrep::state(const QString &id) const {
+  if (m_job.id == id)
+    return "preparing";
+  for (const auto &job : m_jobs)
+    if (job.id == id)
+      return "queued";
+  return m_failed.contains(id) ? "failed" : QString();
+}
+double CastPrep::progress(const QString &id) const {
+  return m_job.id == id ? m_progress : 0;
+}
+void CastPrep::enqueue(const QueueItem &item) {
+  const QString current = state(item.id);
+  if (item.castCompatible() || prepared(item) || current == "queued" ||
+      current == "preparing")
+    return;
+  m_failed.remove(item.id);
+  Job job;
+  job.id = item.id;
+  job.input = item.path;
+  job.output = output(item);
+  job.title = QFileInfo(item.path).completeBaseName();
+  job.duration = item.duration;
+  job.copyVideo = item.castVideoOk;
+  job.copyAudio = item.castAudioOk;
+  job.hasAudio = item.castHasAudio;
+  job.hardware = !job.copyVideo && QFile::exists(kRenderNode) &&
+                 qEnvironmentVariable("BEAM_CAST_ENCODER") != "software";
+  m_jobs.enqueue(job);
+  emit updated();
+  startNext();
+}
+void CastPrep::cancel(const QString &id) {
+  m_failed.remove(id);
+  for (int i = m_jobs.size() - 1; i >= 0; --i)
+    if (m_jobs[i].id == id)
+      m_jobs.removeAt(i);
+  if (m_job.id == id && m_ffmpeg.state() != QProcess::NotRunning) {
+    m_cancelling = true;
+    m_ffmpeg.kill(); // finish() removes the partial file and moves on.
+  }
+  emit updated();
+}
+void CastPrep::cancelAll() {
+  m_jobs.clear();
+  if (!m_job.id.isEmpty())
+    cancel(m_job.id);
+  emit updated();
+}
+QStringList CastPrep::arguments(const Job &job) const {
+  QStringList a{"-nostdin", "-y", "-v", "error", "-nostats", "-progress",
+                "pipe:1"};
+  if (job.hardware)
+    a << "-vaapi_device" << kRenderNode;
+  a << "-i" << job.input << "-map" << "0:V:0?" << "-map" << "0:a:0?" << "-sn"
+    << "-dn" << "-map_chapters" << "-1";
+  // Fit within 1920×1080 (either orientation); even sizes for 4:2:0.
+  const QString fit =
+      "scale=w='if(gte(iw,ih),min(1920,iw),min(1080,iw))'"
+      ":h='if(gte(iw,ih),min(1080,ih),min(1920,ih))'"
+      ":force_original_aspect_ratio=decrease:force_divisible_by=2";
+  if (job.copyVideo)
+    a << "-c:v" << "copy";
+  else if (job.hardware)
+    a << "-vf" << fit + ",format=nv12,hwupload" << "-c:v" << "h264_vaapi"
+      << "-profile:v" << "high" << "-qp" << "20";
+  else
+    a << "-vf" << fit + ",format=yuv420p" << "-c:v" << "libx264" << "-preset"
+      << "veryfast" << "-profile:v" << "high" << "-crf" << "20";
+  if (job.hasAudio) {
+    if (job.copyAudio)
+      a << "-c:a" << "copy";
+    else
+      a << "-c:a" << "aac" << "-b:a" << "192k" << "-ac" << "2";
+  }
+  a << "-movflags" << "+faststart" << "-f" << "mp4" << job.output + ".part";
+  return a;
+}
+void CastPrep::startNext() {
+  if (!m_job.id.isEmpty() || m_jobs.isEmpty())
+    return;
+  m_job = m_jobs.dequeue();
+  m_progress = 0;
+  m_buffer.clear();
+  m_errors.clear();
+  m_cancelling = false;
+  if (!QDir().mkpath(cacheDirectory())) {
+    finish(-3);
+    return;
+  }
+  m_ffmpeg.start("ffmpeg", arguments(m_job));
+  emit updated();
+}
+void CastPrep::read() {
+  m_buffer += m_ffmpeg.readAllStandardOutput();
+  bool changed = false;
+  while (m_buffer.contains('\n')) {
+    const int end = m_buffer.indexOf('\n');
+    const QByteArray line = m_buffer.left(end).trimmed();
+    m_buffer.remove(0, end + 1);
+    // ffmpeg reports out_time_us (and the historically misnamed out_time_ms)
+    // in microseconds.
+    if (line.startsWith("out_time_us=") && m_job.duration > 0) {
+      const double seconds = line.mid(12).toDouble() / 1e6;
+      m_progress = qBound(0., seconds / m_job.duration, 0.99);
+      changed = true;
+    }
+  }
+  if (changed)
+    emit updated();
+}
+void CastPrep::finish(int code) {
+  if (m_job.id.isEmpty())
+    return;
+  const QString part = m_job.output + ".part";
+  if (code == 0 && !m_cancelling && QFileInfo(part).size() > 0 &&
+      (QFile::remove(m_job.output) || !QFile::exists(m_job.output)) &&
+      QFile::rename(part, m_job.output)) {
+    m_job = {};
+  } else {
+    QFile::remove(part);
+    if (m_cancelling) {
+      m_job = {};
+    } else if (m_job.hardware && code != -2) {
+      // The VAAPI driver may reject a format or be unavailable; the software
+      // encoder is slower but always present with ffmpeg.
+      Job retry = m_job;
+      retry.hardware = false;
+      m_jobs.prepend(retry);
+      m_job = {};
+    } else {
+      const QString title = m_job.title;
+      QString message =
+          code == -2   ? tr("Cannot start ffmpeg. Install ffmpeg.")
+          : code == -3 ? tr("Cannot write to %1.").arg(cacheDirectory())
+                       : QString::fromUtf8(m_errors).trimmed().section('\n', -1);
+      if (message.isEmpty())
+        message = tr("ffmpeg stopped unexpectedly.");
+      m_failed.insert(m_job.id, message);
+      m_job = {};
+      emit failed(title, message);
+    }
+  }
+  m_cancelling = false;
+  emit updated();
+  startNext();
+}

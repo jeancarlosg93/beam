@@ -36,7 +36,8 @@ for line in sys.stdin:
     elif op == "play":
         item = request["id"]
         position = request["start"]
-        emit("status", id=item, state="PAUSED" if request["paused"] else "PLAYING", position=position, duration=60)
+        emit("status", id=item, state="PAUSED" if request["paused"] else "PLAYING", position=position, duration=60,
+             path=request["path"])
     elif op == "pause":
         emit("status", id=item, state="PAUSED" if request["paused"] else "PLAYING", position=position, duration=60)
     elif op == "seek":

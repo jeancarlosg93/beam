@@ -58,6 +58,12 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
     emit changed();
   });
   connect(&m_queue, &MediaQueue::failed, this, &Backend::fail);
+  connect(&m_prep, &CastPrep::updated, this, &Backend::playlistChanged);
+  connect(&m_prep, &CastPrep::failed, this,
+          [this](const QString &title, const QString &message) {
+            fail(tr("Could not prepare %1 for Chromecast: %2")
+                     .arg(title, message));
+          });
   connect(&m_cast, &OutputDriver::failed, this, &Backend::fail);
   connect(&m_cast, &OutputDriver::devicesFound, this,
           [this](const QVariantList &devices) {
@@ -460,6 +466,19 @@ void Backend::play(int i, bool paused) {
     fail(tr("Search for and choose a Chromecast receiver first."));
     return;
   }
+  QString castPath = mediaPath(i);
+  if (!localOutput() && !m_queue.items[i].castCompatible()) {
+    // Never transcode live: the receiver gets a prepared copy or nothing.
+    const auto &item = m_queue.items[i];
+    if (!m_prep.prepared(item)) {
+      m_prep.enqueue(item);
+      fail(tr("%1 is not in a format Chromecast can play. Beam is preparing a "
+              "copy; play it again when the playlist shows it is ready.")
+               .arg(QFileInfo(item.path).completeBaseName()));
+      return;
+    }
+    castPath = m_prep.output(item);
+  }
   if (!ready()) {
     m_pendingId = mediaId(i);
     m_pendingPaused = paused;
@@ -479,7 +498,7 @@ void Backend::play(int i, bool paused) {
     applyAudio();
     m_cast.send({{"op", "play"},
                  {"id", m_remoteId},
-                 {"path", m_liveItem.path},
+                 {"path", castPath},
                  {"title", QFileInfo(m_liveItem.path).fileName()},
                  {"start", m_liveItem.start},
                  {"paused", paused}});
@@ -690,6 +709,36 @@ void Backend::resetCueSettings() {
   edited();
   resetCuePreview();
 }
+QVariantList Backend::playlist() const {
+  QVariantList out = m_queue.list();
+  for (int i = 0; i < out.size(); ++i) {
+    const auto &item = m_queue.items[i];
+    QString status = m_prep.state(item.id);
+    if (status.isEmpty())
+      status = !item.castKnown          ? "unknown"
+               : item.castCompatible() ? "ok"
+               : m_prep.prepared(item) ? "ready"
+                                       : "needed";
+    auto row = out[i].toMap();
+    row["castStatus"] = status;
+    row["castProgress"] = m_prep.progress(item.id);
+    out[i] = row;
+  }
+  return out;
+}
+void Backend::prepareForCast(int index) {
+  if (index >= 0 && index < count())
+    m_prep.enqueue(m_queue.items[index]);
+}
+void Backend::prepareAllForCast() {
+  for (const auto &item : m_queue.items)
+    if (QFileInfo(item.path).isReadable())
+      m_prep.enqueue(item);
+}
+void Backend::cancelCastPrep(int index) {
+  if (index >= 0 && index < count())
+    m_prep.cancel(m_queue.items[index].id);
+}
 void Backend::relinkCue(const QUrl &url) {
   if (m_cue < 0 || !url.isLocalFile() ||
       !QFileInfo(url.toLocalFile()).isReadable()) {
@@ -701,6 +750,7 @@ void Backend::relinkCue(const QUrl &url) {
     return;
   }
   auto &i = m_queue.items[m_cue];
+  m_prep.cancel(i.id);
   i.path = url.toLocalFile();
   i.duration = -1;
   m_queue.probe(i.id);
@@ -722,6 +772,7 @@ void Backend::remove(int i) {
   if (i == m_current && m_media)
     stop();
   const QString active = mediaId(m_current), cueId = mediaId(m_cue);
+  m_prep.cancel(mediaId(i));
   m_queue.items.removeAt(i);
   m_current = m_queue.index(active);
   m_cue = m_queue.index(cueId);
@@ -1115,6 +1166,7 @@ bool Backend::loadPlaylist(const QString &path, bool discard) {
   }
   if (m_media || m_testing)
     stop();
+  m_prep.cancelAll();
   m_queue.load(items);
   m_current = m_cue = count() ? 0 : -1;
   m_playlistFile = m3u ? QString() : QFileInfo(path).absoluteFilePath();

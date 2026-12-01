@@ -127,8 +127,17 @@ isolation can prevent this. Only the current video is accessible through a rando
 URL; no directory or private cue is published. Stop, switching videos and
 Disconnect revoke the URL. Active responses already being read may finish.
 
-Chromecast decodes the original file: there is **no transcoding**. MP4 with H.264
-video and AAC audio is a useful starting point; support depends on the receiver.
+Beam never transcodes during playback. MP4 files with H.264 (8-bit 4:2:0, up to
+1080p) and AAC/MP3 audio, and WebM with VP8 and Opus/Vorbis, are sent unchanged.
+Anything else is marked **Needs preparing for Chromecast** in the playlist.
+**Prepare for Chromecast** (or Prepare all, in Settings) makes a Chromecast-ready
+MP4 copy ahead of the screening: compatible streams are copied, and only what the
+receiver cannot decode is re-encoded — with the GPU through VAAPI when available
+(several times real time), otherwise with libx264. Playing an unprepared file
+starts preparing it instead of casting. Copies live in `~/.cache/beam/chromecast`
+(`BEAM_CAST_CACHE` overrides; `BEAM_CAST_ENCODER=software` skips VAAPI), keyed by
+the original's path, size and modification time; originals are never modified.
+Delete that folder to reclaim space. Embedded subtitles are not carried over.
 Loading and seeking may take time. Embedded track selection, aspect/crop, speed,
 blackout, standby images, monitor identification and confidence preview are local
 output features and are hidden or ignored in wireless mode. Chromecast selects

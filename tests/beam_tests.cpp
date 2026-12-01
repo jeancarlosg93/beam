@@ -20,7 +20,7 @@
 class BeamTests : public QObject {
   Q_OBJECT
   QTemporaryDir dir;
-  QString video, multi;
+  QString video, multi, castVideo;
   QQuickItem *findItem(QQuickItem *parent, const QString &name) {
     if (parent->objectName() == name)
       return parent;
@@ -141,6 +141,112 @@ private slots:
     QVERIFY(!output.active() && !output.ready());
     QVERIFY(errors.isEmpty());
   }
+  void chromecastPreparation() {
+    const QByteArray python = qgetenv("BEAM_CAST_PYTHON"),
+                     cache = qgetenv("BEAM_CAST_CACHE"),
+                     encoder = qgetenv("BEAM_CAST_ENCODER");
+    const auto restore = qScopeGuard([=] {
+      for (const auto &[name, value] :
+           {std::pair{"BEAM_CAST_PYTHON", python}, {"BEAM_CAST_CACHE", cache},
+            {"BEAM_CAST_ENCODER", encoder}}) {
+        if (value.isNull()) qunsetenv(name);
+        else qputenv(name, value);
+      }
+    });
+    const QString fixture = QFINDTESTDATA("fake_cast.py");
+    QVERIFY(!fixture.isEmpty());
+    qputenv("BEAM_CAST_PYTHON", fixture.toUtf8());
+    const QString cacheDir = dir.filePath("cast-cache");
+    qputenv("BEAM_CAST_CACHE", cacheDir.toUtf8());
+    // Software encoding keeps the result independent of the test machine's GPU.
+    qputenv("BEAM_CAST_ENCODER", "software");
+    const auto make = [&](const QString &name, const QStringList &codec) {
+      const QString path = dir.filePath(name);
+      QProcess ff;
+      ff.start("ffmpeg", QStringList{"-v", "error", "-f", "lavfi", "-i",
+                                     "testsrc2=size=320x180:rate=24", "-f",
+                                     "lavfi", "-i", "sine=frequency=440", "-t",
+                                     "2"} + codec + QStringList{"-y", path});
+      ff.waitForFinished(15000);
+      return ff.exitCode() == 0 ? path : QString();
+    };
+    const auto probe = [](const QString &path, const QString &entry) {
+      QProcess p;
+      p.start("ffprobe", {"-v", "error", "-select_streams", "v:0",
+                          "-show_entries", "stream=" + entry, "-of",
+                          "default=nw=1:nk=1", path});
+      p.waitForFinished(5000);
+      return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    };
+    // Like a screen recording in 4:4:4: the video must be re-encoded.
+    const QString full = make("Full chroma.mp4", {"-c:v", "libx264", "-pix_fmt",
+                                                  "yuv444p", "-c:a", "aac"});
+    // Compatible streams in the wrong container: copied into MP4.
+    const QString wrapped = make("Wrapped.mkv", {"-c:v", "libx264", "-pix_fmt",
+                                                 "yuv420p", "-c:a", "aac"});
+    QVERIFY(!full.isEmpty() && !wrapped.isEmpty());
+
+    Backend b(dir.filePath("cast-prep.json"), true);
+    b.addFiles({QUrl::fromLocalFile(castVideo), QUrl::fromLocalFile(full),
+                QUrl::fromLocalFile(wrapped)});
+    const auto status = [&](int i) {
+      return b.playlist()[i].toMap()["castStatus"].toString();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(status(0) != "unknown" && status(1) != "unknown" &&
+                                 status(2) != "unknown",
+                             10000);
+    QCOMPARE(status(0), QString("ok"));
+    QCOMPARE(status(1), QString("needed"));
+    QCOMPARE(status(2), QString("needed"));
+    QVERIFY(!b.m_queue.items[1].castVideoOk && b.m_queue.items[1].castAudioOk);
+    QVERIFY(b.m_queue.items[2].castVideoOk && b.m_queue.items[2].castAudioOk &&
+            !b.m_queue.items[2].castContainerOk);
+
+    // Cancelling leaves no partial file and returns to "needed".
+    b.prepareForCast(1);
+    QVERIFY(status(1) == "preparing" || status(1) == "queued");
+    b.cancelCastPrep(1);
+    QTRY_COMPARE_WITH_TIMEOUT(status(1), QString("needed"), 5000);
+    QVERIFY(QDir(cacheDir).entryList({"*.part"}, QDir::Files).isEmpty());
+
+    b.setOutputMode("chromecast");
+    b.discoverReceivers();
+    QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
+    b.setReceiver("test-receiver");
+    QSignalSpy remote(&b.m_cast, &OutputDriver::status);
+    // Playing an unprepared file never transcodes live: it starts preparing.
+    b.play(1);
+    QVERIFY(!b.error().isEmpty());
+    QVERIFY(!b.mediaActive());
+    QVERIFY(status(1) == "preparing" || status(1) == "queued");
+    b.prepareAllForCast();
+    QTRY_VERIFY_WITH_TIMEOUT(status(1) == "ready" && status(2) == "ready", 60000);
+    QCOMPARE(status(0), QString("ok"));
+    const QString preparedFull = b.m_prep.output(b.m_queue.items[1]);
+    const QString preparedWrapped = b.m_prep.output(b.m_queue.items[2]);
+    QCOMPARE(probe(preparedFull, "pix_fmt"), QString("yuv420p"));
+    QCOMPARE(probe(preparedFull, "codec_name"), QString("h264"));
+    QCOMPARE(probe(preparedWrapped, "codec_name"), QString("h264"));
+    QVERIFY(QFileInfo(full).exists() && QFileInfo(wrapped).exists());
+
+    const auto sentPath = [&] {
+      for (const auto &s : remote) {
+        const auto o = s[0].value<QJsonObject>();
+        if (o.contains("path"))
+          return o["path"].toString();
+      }
+      return QString();
+    };
+    b.dismissError();
+    b.play(1);
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready() && b.mediaActive(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(sentPath(), preparedFull, 3000);
+    b.stop();
+    remote.clear();
+    b.play(0);
+    QTRY_COMPARE_WITH_TIMEOUT(sentPath(), castVideo, 3000);
+    QVERIFY(b.error().isEmpty());
+  }
   void chromecastFixedVolumeSendsNothing() {
     const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
     const auto restore = qScopeGuard([original] {
@@ -162,7 +268,7 @@ private slots:
     qputenv("BEAM_FAKE_FIXED_VOLUME", "1");
     const auto unsetFixed = qScopeGuard([] { qunsetenv("BEAM_FAKE_FIXED_VOLUME"); });
     Backend b(dir.filePath("fixed-volume.json"), true);
-    b.addFiles({QUrl::fromLocalFile(video)});
+    b.addFiles({QUrl::fromLocalFile(castVideo)});
     b.setOutputMode("chromecast");
     b.discoverReceivers();
     QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
@@ -188,7 +294,7 @@ private slots:
     qputenv("BEAM_CAST_PYTHON", fixture.toUtf8());
     const QString state = dir.filePath("cast-session.json");
     Backend b(state, true);
-    b.addFiles({QUrl::fromLocalFile(video), QUrl::fromLocalFile(video)});
+    b.addFiles({QUrl::fromLocalFile(castVideo), QUrl::fromLocalFile(castVideo)});
     b.setOutputMode("chromecast");
     b.discoverReceivers();
     QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
@@ -276,6 +382,14 @@ private slots:
     ff.start("ffmpeg", {"-v", "error", "-f", "lavfi", "-i",
                         "testsrc2=size=320x180:rate=24", "-t", "3", "-c:v",
                         "mpeg4", "-y", video});
+    QVERIFY(ff.waitForFinished(15000));
+    QCOMPARE(ff.exitCode(), 0);
+    // H.264 4:2:0 + AAC in MP4: plays on Chromecast without preparation.
+    castVideo = dir.filePath("Cast ready.mp4");
+    ff.start("ffmpeg", {"-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=320x180:rate=24", "-f", "lavfi", "-i",
+                        "sine=frequency=440", "-t", "3", "-c:v", "libx264",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-y", castVideo});
     QVERIFY(ff.waitForFinished(15000));
     QCOMPARE(ff.exitCode(), 0);
     const QString subtitle = dir.filePath("captions.srt");

@@ -1,5 +1,6 @@
 #pragma once
 #include "castoutput.h"
+#include "castprep.h"
 #include "queue.h"
 #include <QJsonArray>
 #include <QLocalSocket>
@@ -62,7 +63,7 @@ public:
   explicit Backend(const QString &stateFile = {}, bool headless = false,
                    QObject *parent = nullptr);
   ~Backend() override;
-  QVariantList playlist() const { return m_queue.list(); }
+  QVariantList playlist() const;
   int count() const { return m_queue.items.size(); }
   QString mediaPath(int index) const {
     return index >= 0 && index < count() ? m_queue.items[index].path
@@ -157,6 +158,9 @@ public:
   Q_INVOKABLE void move(int from, int to);
   Q_INVOKABLE void remove(int index);
   Q_INVOKABLE void shuffle();
+  Q_INVOKABLE void prepareForCast(int index);
+  Q_INVOKABLE void prepareAllForCast();
+  Q_INVOKABLE void cancelCastPrep(int index);
   Q_INVOKABLE void identifyDisplays();
   Q_INVOKABLE void dismissIdentify();
   Q_INVOKABLE void testPattern();
@@ -190,6 +194,7 @@ private:
   void invalidatePreview();
   void openPicker(const QString &action);
   CastOutput m_cast;
+  CastPrep m_prep;
   QString m_outputMode = "local", m_receiver, m_remoteState, m_remoteId;
   int m_remoteSequence = 0;
   QVariantList m_receivers;
