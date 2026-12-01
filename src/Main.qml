@@ -237,70 +237,159 @@ ApplicationWindow {
             }
         }
     }
+    // Settings drawer building blocks: a divided section with heading and optional
+    // note, and a muted field label for two-column forms.
+    component SettingsSection: ColumnLayout {
+        id: section
+        property string title
+        property string note
+        property bool divided: true
+        Layout.fillWidth: true; spacing: 8
+        Rectangle { visible: section.divided; Layout.fillWidth: true; Layout.bottomMargin: 10; implicitHeight: 1; color: Qt.alpha(theme.colors.foreground,.12) }
+        Label { text: section.title; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+        Label {
+            visible: section.note.length > 0; text: section.note; Layout.fillWidth: true; Layout.bottomMargin: 2
+            wrapMode: Text.WordWrap; color: theme.colors.light_foreground; font.pixelSize: theme.fontSize-1; lineHeight: 1.15
+        }
+    }
+    component FieldLabel: Label { color: theme.colors.light_foreground; Layout.alignment: Qt.AlignVCenter; Layout.rightMargin: 4 }
     Drawer {
-        id: settings; objectName: "settings"; edge: Qt.RightEdge; width: Math.min(440,win.width-40); height: win.height; padding: 16; leftPadding: 16; rightPadding: 16; topPadding: 16; bottomPadding: 16
-        background: Rectangle { color: theme.colors.background; border.color: Qt.alpha(theme.colors.foreground,.4) }
+        id: settings; objectName: "settings"; edge: Qt.RightEdge; width: Math.min(440,win.width-40); height: win.height; padding: 16; leftPadding: 20; rightPadding: 16; topPadding: 14; bottomPadding: 16
+        background: Rectangle {
+            color: theme.colors.background
+            Rectangle { width: 1; height: parent.height; color: Qt.alpha(theme.colors.foreground,.24) }
+        }
         Overlay.modal: Rectangle { color: win.modalScrim }
-        contentItem: ScrollView {
-            id: settingsScroll; objectName: "settingsScroll"; clip: true; contentWidth: availableWidth
-            ColumnLayout {
-                width: settingsScroll.availableWidth; spacing: 8
-                RowLayout { Layout.fillWidth: true; Label { text: qsTr("Settings"); font.weight: Font.DemiBold; Layout.fillWidth: true } BeamButton { text: qsTr("Close"); onClicked: settings.close() } }
+        contentItem: ColumnLayout {
+            spacing: 0
+            RowLayout {
+                Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 8
+                Label { text: qsTr("Settings"); font.pixelSize: theme.fontSize+2; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                BeamButton { flat: true; text: qsTr("Close"); onClicked: settings.close() }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Qt.alpha(theme.colors.foreground,.12) }
+            ScrollView {
+                id: settingsScroll; objectName: "settingsScroll"; clip: true; contentWidth: availableWidth
+                Layout.fillWidth: true; Layout.fillHeight: true
                 ColumnLayout {
-                    visible: backend.localOutput; Layout.fillWidth: true; spacing: 8
-                    Label { text: qsTr("Audio output"); font.weight: Font.DemiBold }
-                    BeamComboBox {
-                        Layout.fillWidth: true; model: backend.audioDevices.map(d => d.label)
-                        currentIndex: backend.audioDevices.map(d => d.id).indexOf(backend.audioDevice)
-                        displayText: backend.audioDeviceAvailable ? currentText : qsTr("Unavailable: %1").arg(backend.audioDevice)
-                        Accessible.name: qsTr("Audio output device"); onActivated: backend.audioDevice = backend.audioDevices[currentIndex].id
+                    width: settingsScroll.availableWidth; spacing: 22
+
+                    SettingsSection {
+                        Layout.topMargin: 16; divided: false
+                        title: qsTr("Private cue settings")
+                        note: qsTr("Applied on the next Play cue. Live playback is unchanged.")
+                        Rectangle {
+                            // Mirrors the playlist's selected-row colour so it is clear which cue is being edited.
+                            Layout.fillWidth: true; implicitHeight: 32
+                            color: backend.cueIndex >= 0 ? theme.colors.selection : Qt.alpha(theme.colors.foreground,.04)
+                            Label {
+                                anchors.fill: parent; leftPadding: 10; rightPadding: 10; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                                text: backend.cueIndex >= 0 ? String(backend.cueIndex+1) + "  " + win.titleAt(backend.cueIndex) : win.titleAt(backend.cueIndex)
+                                font.weight: backend.cueIndex >= 0 ? Font.DemiBold : Font.Normal
+                                color: backend.cueItem.missing ? theme.colors.red : backend.cueIndex >= 0 ? theme.colors.foreground : theme.colors.light_foreground
+                            }
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true; Layout.topMargin: 4; columns: 2; columnSpacing: 8; rowSpacing: 8
+                            FieldLabel { visible: backend.localOutput; text: qsTr("Audio track") }
+                            BeamComboBox {
+                                visible: backend.localOutput; Layout.fillWidth: true
+                                property var tracks: [{id:"auto",label:qsTr("Automatic audio")},{id:"no",label:qsTr("Audio off")}].concat((backend.cueItem.tracks || []).filter(t => t.type === "audio"))
+                                model: tracks.map(t => t.label); currentIndex: Math.max(0,tracks.map(t => t.id).indexOf(backend.cueItem.audio)); onActivated: backend.setCueSetting("audio",tracks[currentIndex].id)
+                                Accessible.name: qsTr("Cue audio track")
+                            }
+                            FieldLabel { visible: backend.localOutput; text: qsTr("Subtitle track") }
+                            BeamComboBox {
+                                visible: backend.localOutput; Layout.fillWidth: true
+                                property var tracks: [{id:"no",label:qsTr("Subtitles off")},{id:"auto",label:qsTr("Automatic subtitles")}].concat((backend.cueItem.tracks || []).filter(t => t.type === "subtitle"))
+                                model: tracks.map(t => t.label); currentIndex: Math.max(0,tracks.map(t => t.id).indexOf(backend.cueItem.subtitle)); onActivated: backend.setCueSetting("subtitle",tracks[currentIndex].id)
+                                Accessible.name: qsTr("Cue subtitle track")
+                            }
+                            FieldLabel { visible: backend.localOutput; text: qsTr("Fit / aspect") }
+                            BeamComboBox { visible: backend.localOutput; Layout.fillWidth: true; model: [qsTr("Preserve original aspect"),qsTr("Fill / crop"),"4:3","16:9"]; property var values: ["preserve","fill","4:3","16:9"]; currentIndex: Math.max(0,values.indexOf(backend.cueItem.aspect)); onActivated: backend.setCueSetting("aspect",values[currentIndex]); Accessible.name: qsTr("Cue aspect") }
+                            FieldLabel { text: qsTr("Volume"); Layout.alignment: Qt.AlignTop; Layout.topMargin: 6 }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 2
+                                BeamCheckBox { text: qsTr("Inherit master volume"); checked: backend.cueItem.volume === undefined || backend.cueItem.volume < 0; onToggled: backend.setCueSetting("volume",checked ? -1 : backend.volume) }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    BeamSlider { Layout.fillWidth: true; leftPadding: 0; from: 0; to: 100; value: Math.max(0,backend.cueItem.volume || 0); enabled: backend.cueItem.volume >= 0; onMoved: backend.setCueSetting("volume",Math.round(value)); Accessible.name: qsTr("Cue volume override") }
+                                    Label { text: backend.cueItem.volume >= 0 ? backend.cueItem.volume + "%" : qsTr("Master"); color: theme.colors.light_foreground; horizontalAlignment: Text.AlignRight; Layout.minimumWidth: 42 }
+                                }
+                            }
+                        }
+                        Label {
+                            visible: !backend.localOutput; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            text: qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen.")
+                            color: theme.colors.light_foreground; font.pixelSize: theme.fontSize-1
+                        }
+                        Flow {
+                            Layout.fillWidth: true; Layout.topMargin: 2; spacing: 8
+                            BeamButton { text: qsTr("Relink cue…"); enabled: backend.cueIndex >= 0; onClicked: backend.choosePlaylist("relink") }
+                            BeamButton { text: qsTr("Reset cue settings"); enabled: backend.cueIndex >= 0; onClicked: backend.resetCueSettings() }
+                        }
                     }
-                    RowLayout { BeamButton { text: qsTr("Refresh devices"); onClicked: backend.refreshAudioDevices() } BeamButton { text: qsTr("System default"); onClicked: backend.audioDevice = "auto" } }
-                    BeamCheckBox { text: qsTr("Audio continues during blackout"); checked: backend.blackoutAudio; onToggled: backend.blackoutAudio = checked }
-                    Label { text: qsTr("Display setup"); font.weight: Font.DemiBold }
-                    RowLayout { BeamButton { text: qsTr("Identify displays"); onClicked: backend.identifyDisplays() } BeamButton { text: backend.testing ? qsTr("Return to standby") : qsTr("Test pattern"); enabled: backend.ready && !backend.mediaActive; onClicked: backend.testing ? backend.stop() : backend.testPattern() } }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.colors.light_foreground; text: qsTr("Connect the intended display, choose its connector, then Start projection. Display loss closes output; reconnect and restart explicitly.") }
-                    Label { text: qsTr("Standby image"); font.weight: Font.DemiBold }
-                    Label { Layout.fillWidth: true; elide: Text.ElideMiddle; text: backend.placeholder.length ? backend.placeholder : qsTr("Black screen"); color: theme.colors.light_foreground }
-                    RowLayout { BeamButton { text: qsTr("Choose image…"); onClicked: backend.chooseFiles(true) } BeamButton { text: qsTr("Use black"); enabled: backend.placeholder.length > 0; onClicked: backend.clearPlaceholder() } }
-                }
-                Label { text: qsTr("Playlist exchange"); font.weight: Font.DemiBold }
-                RowLayout { BeamButton { text: qsTr("Import M3U…"); onClicked: win.openPlaylist() } BeamButton { text: qsTr("Export M3U…"); onClicked: backend.choosePlaylist("export") } BeamButton { text: qsTr("Shuffle"); onClicked: backend.shuffle() } }
-                Label { text: qsTr("Private cue settings"); font.weight: Font.DemiBold }
-                Label { text: win.titleAt(backend.cueIndex); Layout.fillWidth: true; elide: Text.ElideRight; color: backend.cueItem.missing ? theme.colors.red : theme.colors.light_foreground }
-                Label { text: qsTr("Applied on the next Play cue. Live playback is unchanged."); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.colors.light_foreground }
-                ColumnLayout {
-                    visible: backend.localOutput; Layout.fillWidth: true; spacing: 8
-                    Label { text: qsTr("Audio track") }
-                    BeamComboBox {
-                        Layout.fillWidth: true
-                        property var tracks: [{id:"auto",label:qsTr("Automatic audio")},{id:"no",label:qsTr("Audio off")}].concat((backend.cueItem.tracks || []).filter(t => t.type === "audio"))
-                        model: tracks.map(t => t.label); currentIndex: Math.max(0,tracks.map(t => t.id).indexOf(backend.cueItem.audio)); onActivated: backend.setCueSetting("audio",tracks[currentIndex].id)
-                        Accessible.name: qsTr("Cue audio track")
+
+                    SettingsSection {
+                        visible: backend.localOutput; title: qsTr("Audio output")
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 8
+                            BeamComboBox {
+                                Layout.fillWidth: true; model: backend.audioDevices.map(d => d.label)
+                                currentIndex: backend.audioDevices.map(d => d.id).indexOf(backend.audioDevice)
+                                displayText: backend.audioDeviceAvailable ? currentText : qsTr("Unavailable: %1").arg(backend.audioDevice)
+                                Accessible.name: qsTr("Audio output device"); onActivated: backend.audioDevice = backend.audioDevices[currentIndex].id
+                            }
+                            BeamButton { text: qsTr("Refresh devices"); onClicked: backend.refreshAudioDevices() }
+                        }
+                        BeamCheckBox { text: qsTr("Audio continues during blackout"); checked: backend.blackoutAudio; onToggled: backend.blackoutAudio = checked }
                     }
-                    Label { text: qsTr("Subtitle track") }
-                    BeamComboBox {
-                        Layout.fillWidth: true
-                        property var tracks: [{id:"no",label:qsTr("Subtitles off")},{id:"auto",label:qsTr("Automatic subtitles")}].concat((backend.cueItem.tracks || []).filter(t => t.type === "subtitle"))
-                        model: tracks.map(t => t.label); currentIndex: Math.max(0,tracks.map(t => t.id).indexOf(backend.cueItem.subtitle)); onActivated: backend.setCueSetting("subtitle",tracks[currentIndex].id)
-                        Accessible.name: qsTr("Cue subtitle track")
+
+                    SettingsSection {
+                        visible: backend.localOutput; title: qsTr("Display setup")
+                        note: qsTr("Connect the intended display, choose its connector, then Start projection. Display loss closes output; reconnect and restart explicitly.")
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            BeamButton { text: qsTr("Identify displays"); onClicked: backend.identifyDisplays() }
+                            BeamButton { text: backend.testing ? qsTr("Return to standby") : qsTr("Test pattern"); enabled: backend.ready && !backend.mediaActive; onClicked: backend.testing ? backend.stop() : backend.testPattern() }
+                        }
                     }
-                    Label { text: qsTr("Fit / aspect") }
-                    BeamComboBox { Layout.fillWidth: true; model: [qsTr("Preserve original aspect"),qsTr("Fill / crop"),"4:3","16:9"]; property var values: ["preserve","fill","4:3","16:9"]; currentIndex: Math.max(0,values.indexOf(backend.cueItem.aspect)); onActivated: backend.setCueSetting("aspect",values[currentIndex]); Accessible.name: qsTr("Cue aspect") }
+
+                    SettingsSection {
+                        visible: backend.localOutput; title: qsTr("Standby image")
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 10
+                            Rectangle {
+                                // What the audience sees between videos.
+                                implicitWidth: 64; implicitHeight: 36; color: "black"
+                                border.width: 1; border.color: Qt.alpha(theme.colors.foreground,.24)
+                                Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(128,72); source: backend.placeholder.length ? "file://"+backend.placeholder : "" }
+                            }
+                            Label { Layout.fillWidth: true; elide: Text.ElideMiddle; text: backend.placeholder.length ? backend.placeholder.split("/").pop() : qsTr("Black screen") }
+                        }
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            BeamButton { text: qsTr("Choose image…"); onClicked: backend.chooseFiles(true) }
+                            BeamButton { text: qsTr("Use black"); visible: backend.placeholder.length > 0; onClicked: backend.clearPlaceholder() }
+                        }
+                    }
+
+                    SettingsSection {
+                        title: qsTr("Playlist")
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            BeamButton { text: qsTr("Import M3U…"); onClicked: win.openPlaylist() }
+                            BeamButton { text: qsTr("Export M3U…"); onClicked: backend.choosePlaylist("export") }
+                            BeamButton { text: qsTr("Shuffle"); onClicked: backend.shuffle() }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true; Layout.bottomMargin: 8; spacing: 10
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Qt.alpha(theme.colors.foreground,.12) }
+                        BeamButton { text: qsTr("Keyboard shortcuts") + "  ?"; onClicked: help.open() }
+                    }
                 }
-                Label {
-                    visible: !backend.localOutput; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen.")
-                    color: theme.colors.light_foreground
-                }
-                BeamCheckBox { text: qsTr("Inherit master volume"); checked: backend.cueItem.volume === undefined || backend.cueItem.volume < 0; onToggled: backend.setCueSetting("volume",checked ? -1 : backend.volume) }
-                RowLayout {
-                    Layout.fillWidth: true
-                    BeamSlider { Layout.fillWidth: true; from: 0; to: 100; value: Math.max(0,backend.cueItem.volume || 0); enabled: backend.cueItem.volume >= 0; onMoved: backend.setCueSetting("volume",Math.round(value)); Accessible.name: qsTr("Cue volume override") }
-                    Label { text: backend.cueItem.volume >= 0 ? backend.cueItem.volume + "%" : qsTr("Master") }
-                }
-                RowLayout { BeamButton { text: qsTr("Reset cue settings"); enabled: backend.cueIndex >= 0; onClicked: backend.resetCueSettings() } BeamButton { text: qsTr("Relink cue…"); enabled: backend.cueIndex >= 0; onClicked: backend.choosePlaylist("relink") } }
-                BeamButton { text: qsTr("Keyboard shortcuts"); onClicked: help.open() }
             }
         }
     }
