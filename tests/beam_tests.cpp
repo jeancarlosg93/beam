@@ -60,6 +60,87 @@ class BeamTests : public QObject {
     return {};
   }
 private slots:
+  void chromecastHelperFailures_data() {
+    QTest::addColumn<QString>("receiver");
+    QTest::addColumn<bool>("missingPython");
+    QTest::addColumn<QString>("message");
+    QTest::newRow("receiver-error") << QString("error") << false
+                                    << QString("Synthetic connection failure");
+    QTest::newRow("helper-exit") << QString("crash") << false
+                                << QString("Chromecast support stopped.");
+    QTest::newRow("missing-interpreter") << QString("test-receiver") << true
+                                        << QString("Cannot start Chromecast support.");
+  }
+  void chromecastHelperFailures() {
+    QFETCH(QString, receiver);
+    QFETCH(bool, missingPython);
+    QFETCH(QString, message);
+    const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
+    const auto restore = qScopeGuard([original] {
+      if (original.isNull()) qunsetenv("BEAM_CAST_PYTHON");
+      else qputenv("BEAM_CAST_PYTHON", original);
+    });
+    const QString fixture = QFINDTESTDATA("fake_cast.py");
+    QVERIFY(!fixture.isEmpty());
+    qputenv("BEAM_CAST_PYTHON", missingPython
+                ? dir.filePath("nonexistent-python").toUtf8() : fixture.toUtf8());
+    CastOutput output;
+    QSignalSpy errors(&output, &OutputDriver::failed);
+    output.open(receiver);
+    QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 1, 3000);
+    QTRY_VERIFY(!output.active() && !output.ready() && !output.discovering());
+    QVERIFY(errors.first().first().toString().contains(message));
+    // A reported helper error must not be followed by a duplicate exit error.
+    output.close();
+    QCOMPARE(errors.size(), 1);
+    qputenv("BEAM_CAST_PYTHON", fixture.toUtf8());
+    output.open("test-receiver");
+    QTRY_VERIFY_WITH_TIMEOUT(output.ready(), 3000);
+    QVERIFY(output.active());
+    output.close();
+    QCOMPARE(errors.size(), 1);
+  }
+  void chromecastHelperProtocolAndReconnect() {
+    const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
+    const auto restore = qScopeGuard([original] {
+      if (original.isNull()) qunsetenv("BEAM_CAST_PYTHON");
+      else qputenv("BEAM_CAST_PYTHON", original);
+    });
+    const QString fixture = QFINDTESTDATA("fake_cast.py");
+    QVERIFY(!fixture.isEmpty());
+    qputenv("BEAM_CAST_PYTHON", fixture.toUtf8());
+    CastOutput output;
+    QSignalSpy devices(&output, &OutputDriver::devicesFound);
+    QSignalSpy statuses(&output, &OutputDriver::status);
+    QSignalSpy errors(&output, &OutputDriver::failed);
+    output.open("");
+    QVERIFY(!output.active());
+    output.discover();
+    QVERIFY(output.discovering());
+    output.discover();
+    output.open("test-receiver");
+    QVERIFY(!output.active());
+    QTRY_COMPARE_WITH_TIMEOUT(devices.size(), 1, 3000);
+    QVERIFY(!output.discovering());
+    QCOMPARE(devices.first().first().toList().first().toMap()["id"].toString(),
+             QString("test-receiver"));
+    output.open("test-receiver");
+    QTRY_VERIFY_WITH_TIMEOUT(output.ready(), 3000);
+    output.discover();
+    QVERIFY(!output.discovering());
+    output.send({{"op", "fragmented_status"}});
+    QTRY_COMPARE_WITH_TIMEOUT(statuses.size(), 2, 3000);
+    QCOMPARE(statuses[0][0].value<QJsonObject>()["id"].toString(), QString("fragment"));
+    QCOMPARE(statuses[1][0].value<QJsonObject>()["state"].toString(), QString("PLAYING"));
+    output.send({{"op", "drop"}});
+    QTRY_VERIFY(!output.active() && !output.ready());
+    output.close();
+    output.open("test-receiver");
+    QTRY_VERIFY_WITH_TIMEOUT(output.ready(), 3000);
+    output.close();
+    QVERIFY(!output.active() && !output.ready());
+    QVERIFY(errors.isEmpty());
+  }
   void chromecastPrivateCueAndLifecycle() {
     const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
     const auto restore = qScopeGuard([original] {
