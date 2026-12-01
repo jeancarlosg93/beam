@@ -373,7 +373,6 @@ private slots:
     QTest::qWait(20);
     QVERIFY(!receiver->isVisible());
     QCOMPARE(mode->property("currentIndex").toInt(), 0);
-    window->setProperty("allowClose", true);
   }
   void initTestCase() {
     QQuickStyle::setStyle("Material");
@@ -969,18 +968,13 @@ private slots:
     QTest::keyClick(w, Qt::Key_End);
     QTest::keyClick(w, Qt::Key_Return);
     QTRY_COMPARE(b.previewMode(), QString("smooth"));
+    // Unsaved playlists never block quitting: the session already holds them.
     QVERIFY(b.dirty());
-    QVERIFY(!w->close());
-    auto *confirmation = w->findChild<QObject *>("quitConfirm");
-    QVERIFY(confirmation);
-    QTRY_VERIFY(confirmation->property("opened").toBool());
-    auto *quitButton = findItem(w->contentItem(), "quitWithoutSaving");
-    QVERIFY(quitButton);
-    const QPoint quitPoint = quitButton->mapToScene(
-        QPointF(quitButton->width() / 2, quitButton->height() / 2)).toPoint();
-    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, quitPoint);
+    QVERIFY(w->close());
     QTRY_VERIFY(!w->isVisible());
-    QVERIFY(w->property("allowClose").toBool());
+    Backend reopened(b.m_stateFile, true);
+    QCOMPARE(reopened.playlist().size(), b.playlist().size());
+    QVERIFY(reopened.dirty());
   }
 };
 QTEST_MAIN(BeamTests)

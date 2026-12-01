@@ -13,7 +13,6 @@ ApplicationWindow {
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent; Material.primary: theme.colors.background
     Material.foreground: theme.colors.foreground; Material.roundedScale: theme.radius
-    property bool allowClose: false
     readonly property color modalScrim: "#99000000"
     // Chromecast preparation note for a playlist row; empty when nothing to say.
     function castNote(item) {
@@ -42,7 +41,6 @@ ApplicationWindow {
     Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; onActivated: backend.seek(backend.position-5) }
     Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; enabled: !backend.volumeFixed; onActivated: backend.muted = !backend.muted }
     Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; onActivated: { backend.dismissIdentify(); backend.stop() } }
-    onClosing: close => { if (backend.dirty && !allowClose) { close.accepted = false; quitConfirm.open() } }
     Item {
         anchors.fill: parent
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
@@ -424,12 +422,6 @@ ApplicationWindow {
         id: discard; anchors.centerIn: parent; width: Math.min(460,win.width-48); modal: true; focus: true; padding: 16
         background: Rectangle { color: theme.colors.background; border.color: Qt.alpha(theme.colors.foreground,.4) }
         ColumnLayout { anchors.fill: parent; Label { text: qsTr("Unsaved playlist changes"); font.weight: Font.DemiBold } Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Save first, or discard changes when opening another playlist.") } RowLayout { BeamButton { text: qsTr("Save…"); onClicked: { discard.close(); backend.choosePlaylist("save") } } BeamButton { text: qsTr("Discard and open…"); onClicked: { discard.close(); backend.choosePlaylist("open-discard") } } BeamButton { text: qsTr("Cancel"); onClicked: discard.close() } } }
-    }
-    Popup {
-        Overlay.modal: Rectangle { color: win.modalScrim }
-        id: quitConfirm; objectName: "quitConfirm"; anchors.centerIn: parent; width: Math.min(460,win.width-48); modal: true; focus: true; padding: 16
-        background: Rectangle { color: theme.colors.background; border.color: Qt.alpha(theme.colors.foreground,.4) }
-        ColumnLayout { anchors.fill: parent; Label { text: qsTr("Save named playlist before quitting?") } Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Session recovery is saved automatically. The named playlist has unsaved changes.") } RowLayout { BeamButton { text: qsTr("Save…"); onClicked: { quitConfirm.close(); backend.choosePlaylist("save") } } BeamButton { objectName: "quitWithoutSaving"; text: qsTr("Quit"); onClicked: { win.allowClose = true; quitConfirm.close(); win.close() } } BeamButton { text: qsTr("Cancel"); onClicked: quitConfirm.close() } } }
     }
     Popup {
         Overlay.modal: Rectangle { color: win.modalScrim }

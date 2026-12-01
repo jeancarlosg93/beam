@@ -123,7 +123,6 @@ int main(int argc, char **argv) {
     QTimer::singleShot(1200, &app, [&] {
       auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
       w->grabWindow().save(capture);
-      w->setProperty("allowClose", true);
       app.quit();
     });
   return app.exec();

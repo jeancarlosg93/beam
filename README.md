@@ -27,7 +27,7 @@ Per-item volume is an absolute 0–100 override; **Inherit master volume** is th
 
 ## Save and exchange playlists
 
-**Save** writes a named `.beam` JSON playlist (format `beam-playlist`, version 2) atomically. It stores order, stable IDs, absolute local paths, cue positions, track selections, aspect and item volume. Session recovery is also saved automatically. Opening another playlist requires saving or explicitly discarding unsaved edits.
+**Save** writes a named `.beam` JSON playlist (format `beam-playlist`, version 2) atomically. It stores order, stable IDs, absolute local paths, cue positions, track selections, aspect and item volume. The current playlist is also saved to the session after every change, so quitting never asks: the same videos are there next time. Opening another playlist requires saving or explicitly discarding unsaved edits.
 
 Open/import local `.m3u` or `.m3u8` playlists with UTF-8 paths; relative paths resolve against that playlist's directory. Settings exports relative UTF-8 M3U8. Order and duplicate paths survive exchange. M3U cannot carry Beam IDs, start positions, aspect, tracks or volume, so those settings reset on import. Remote URLs are rejected. Duration probes run one at a time asynchronously; totals distinguish known duration from unknown items.
 
