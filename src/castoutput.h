@@ -15,6 +15,8 @@ public:
   void close() override;
   void send(const QJsonObject &request) override;
   bool discovering() const { return m_discovering; }
+  // Receiver volume is set on the TV itself (HDMI-CEC / remote).
+  bool fixedVolume() const { return m_ready && m_fixedVolume; }
 
 private:
   bool start();
@@ -24,5 +26,5 @@ private:
   QTimer m_deadline;
   QByteArray m_buffer;
   bool m_active = false, m_ready = false, m_discovering = false,
-       m_closing = false, m_hadError = false;
+       m_closing = false, m_hadError = false, m_fixedVolume = false;
 };

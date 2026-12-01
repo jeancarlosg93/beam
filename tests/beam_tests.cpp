@@ -141,6 +141,42 @@ private slots:
     QVERIFY(!output.active() && !output.ready());
     QVERIFY(errors.isEmpty());
   }
+  void chromecastFixedVolumeSendsNothing() {
+    const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
+    const auto restore = qScopeGuard([original] {
+      if (original.isNull()) qunsetenv("BEAM_CAST_PYTHON");
+      else qputenv("BEAM_CAST_PYTHON", original);
+    });
+    const QString fixture = QFINDTESTDATA("fake_cast.py");
+    QVERIFY(!fixture.isEmpty());
+    qputenv("BEAM_CAST_PYTHON", fixture.toUtf8());
+    for (const bool fixed : {false, true}) {
+      CastOutput output;
+      QSignalSpy statuses(&output, &OutputDriver::status);
+      output.open(fixed ? "fixed-volume" : "test-receiver");
+      QTRY_VERIFY_WITH_TIMEOUT(output.ready(), 3000);
+      QCOMPARE(output.fixedVolume(), fixed);
+      output.close();
+      QVERIFY(!output.fixedVolume());
+    }
+    qputenv("BEAM_FAKE_FIXED_VOLUME", "1");
+    const auto unsetFixed = qScopeGuard([] { qunsetenv("BEAM_FAKE_FIXED_VOLUME"); });
+    Backend b(dir.filePath("fixed-volume.json"), true);
+    b.addFiles({QUrl::fromLocalFile(video)});
+    b.setOutputMode("chromecast");
+    b.discoverReceivers();
+    QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
+    b.setReceiver("test-receiver");
+    QSignalSpy remote(&b.m_cast, &OutputDriver::status);
+    b.play(0, false);
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready() && b.mediaActive(), 5000);
+    QVERIFY(b.volumeFixed());
+    b.setVolume(40);
+    b.setMuted(true);
+    QTest::qWait(200);
+    for (const auto &s : remote)
+      QVERIFY(s[0].value<QJsonObject>()["id"].toString() != "volume-sent");
+  }
   void chromecastPrivateCueAndLifecycle() {
     const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
     const auto restore = qScopeGuard([original] {

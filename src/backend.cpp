@@ -594,7 +594,7 @@ void Backend::seek(double s) {
 void Backend::applyAudio() {
   const int override = m_media && m_current >= 0 ? m_liveItem.volume : -1;
   if (!localOutput()) {
-    if (ready())
+    if (ready() && !volumeFixed())
       m_cast.send({{"op", "volume"},
                    {"volume", override < 0 ? m_volume : override},
                    {"muted", m_muted}});

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic receiver protocol fixture, never touches the network."""
 import json
+import os
 import sys
 
 
@@ -22,7 +23,7 @@ for line in sys.stdin:
         elif request["id"] == "crash":
             sys.exit(1)
         else:
-            emit("connected")
+            emit("connected", fixedVolume=request["id"] == "fixed-volume" or bool(os.environ.get("BEAM_FAKE_FIXED_VOLUME")))
     elif op == "fragmented_status":
         # A pipe read need not line up with JSON message boundaries.
         sys.stdout.write('{"event":"sta')
@@ -41,6 +42,9 @@ for line in sys.stdin:
     elif op == "seek":
         position = request["position"]
         emit("status", id=item, state="PAUSED", position=position, duration=60)
+    elif op == "volume":
+        # Lets tests see that a volume command reached the receiver.
+        emit("status", id="volume-sent", state="PLAYING", position=0, duration=0)
     elif op == "stop":
         item = None
     elif op in ("disconnect", "drop"):

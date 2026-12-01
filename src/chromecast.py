@@ -144,6 +144,7 @@ class CastSession:
         self.seen = False
         self.submitted = False
         self.pending_launch = None
+        self.fixed_volume = False
 
     def new_media_status(self, status):
         self.events.put(("status", status))
@@ -189,7 +190,11 @@ class CastSession:
             self.server = MediaServer((address, int(os.environ.get("BEAM_CAST_PORT", "45000"))),
                                       on_link=on_link, interface=interface)
             threading.Thread(target=self.server.serve_forever, daemon=True).start()
-            emit("connected")
+            # Fixed-volume receivers (TV over HDMI/CEC) answer volume requests with
+            # an on-screen "use your remote" notice, so Beam leaves volume alone.
+            status = self.cast.status
+            self.fixed_volume = getattr(status, "volume_control_type", None) == "fixed"
+            emit("connected", fixedVolume=self.fixed_volume)
         elif op == "play":
             self.item = request["id"]
             token = self.server.publish(request["path"])
@@ -217,6 +222,8 @@ class CastSession:
                 "resumeState": "PLAYBACK_PAUSE" if request.get("paused", controller.status.player_state == "PAUSED") else "PLAYBACK_START"},
                 inc_session_id=True)
         elif op == "volume":
+            if self.fixed_volume:
+                return
             self.cast.set_volume(request["volume"] / 100)
             self.cast.set_volume_muted(request["muted"])
         else:

@@ -36,6 +36,7 @@ class Backend : public QObject {
   Q_PROPERTY(double duration READ duration NOTIFY changed)
   Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY changed)
   Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY changed)
+  Q_PROPERTY(bool volumeFixed READ volumeFixed NOTIFY changed)
   Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY changed)
   Q_PROPERTY(bool continuous READ continuous WRITE setContinuous NOTIFY changed)
   Q_PROPERTY(bool repeat READ repeat WRITE setRepeat NOTIFY changed)
@@ -99,6 +100,7 @@ public:
     return localOutput() ? m_socket.state() == QLocalSocket::ConnectedState
                          : m_cast.ready();
   }
+  bool volumeFixed() const { return !localOutput() && m_cast.fixedVolume(); }
   double position() const { return m_position; }
   double duration() const { return m_duration; }
   int volume() const { return m_volume; }

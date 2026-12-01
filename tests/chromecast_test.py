@@ -275,12 +275,28 @@ class ConnectionTests(unittest.TestCase):
         server.assert_called_once_with(("10.0.0.100", 45001), on_link=True, interface="eth0")
         thread.assert_called_once_with(target=server.return_value.serve_forever, daemon=True)
         thread.return_value.start.assert_called_once_with()
-        emit.assert_called_once_with("connected")
+        emit.assert_called_once_with("connected", fixedVolume=False)
         session.close()
         server.return_value.shutdown.assert_called_once_with()
         server.return_value.server_close.assert_called_once_with()
         cast.disconnect.assert_called_once_with(timeout=1)
         browser.stop_discovery.assert_called_once_with()
+
+    def test_fixed_volume_receiver_is_reported_and_never_adjusted(self):
+        library, cast = Mock(), Mock()
+        cast.cast_info.host = "10.0.0.30"
+        cast.status.volume_control_type = "fixed"
+        library.get_listed_chromecasts.return_value = ([cast], Mock())
+        session = driver.CastSession(library, queue.Queue())
+        ifaddr = SimpleNamespace(get_adapters=lambda: [])
+        with patch.dict("sys.modules", ifaddr=ifaddr), patch.object(driver, "MediaServer"), \
+                patch.object(driver.threading, "Thread"), patch.object(driver, "emit") as emit, \
+                patch.object(driver, "local_address", return_value=("10.0.0.100", False)):
+            session.command({"op": "connect", "id": str(UUID(int=1))})
+            session.command({"op": "volume", "volume": 35, "muted": True})
+        emit.assert_called_once_with("connected", fixedVolume=True)
+        cast.set_volume.assert_not_called()
+        cast.set_volume_muted.assert_not_called()
 
     def test_missing_receiver_does_not_connect(self):
         library = Mock()

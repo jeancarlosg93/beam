@@ -27,7 +27,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Left"; context: Qt.ApplicationShortcut; onActivated: backend.previous() }
     Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; onActivated: backend.seek(backend.position+5) }
     Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; onActivated: backend.seek(backend.position-5) }
-    Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; onActivated: backend.muted = !backend.muted }
+    Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; enabled: !backend.volumeFixed; onActivated: backend.muted = !backend.muted }
     Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; onActivated: { backend.dismissIdentify(); backend.stop() } }
     onClosing: close => { if (backend.dirty && !allowClose) { close.accepted = false; quitConfirm.open() } }
     Item {
@@ -231,9 +231,10 @@ ApplicationWindow {
                 IconButton { symbol: "next"; label: qsTr("Next video"); enabled: backend.playlist.length > 0; onClicked: backend.next() }
                 IconButton { symbol: "stop"; label: backend.localOutput ? qsTr("Stop to standby") : qsTr("Stop"); enabled: backend.mediaActive || backend.testing; onClicked: backend.stop() }
                 Item { Layout.fillWidth: true }
-                IconButton { symbol: backend.muted ? "muted" : "volume"; label: backend.muted ? qsTr("Unmute") : qsTr("Mute"); onClicked: backend.muted = !backend.muted }
-                BeamSlider { from: 0; to: 100; value: backend.volume; Layout.preferredWidth: 100; Accessible.name: qsTr("Master volume"); onMoved: backend.volume = Math.round(value) }
-                Label { text: (translator.language, backend.volume.toLocaleString(Qt.locale(),'f',0)) + "%"; Layout.preferredWidth: 42; color: theme.colors.light_foreground }
+                // Fixed-volume receivers are adjusted with the TV remote; Beam sends nothing.
+                IconButton { symbol: backend.muted ? "muted" : "volume"; label: backend.volumeFixed ? qsTr("Volume is set with the TV remote") : backend.muted ? qsTr("Unmute") : qsTr("Mute"); enabled: !backend.volumeFixed; onClicked: backend.muted = !backend.muted }
+                BeamSlider { objectName: "masterVolume"; from: 0; to: 100; value: backend.volume; enabled: !backend.volumeFixed; Layout.preferredWidth: 100; Accessible.name: qsTr("Master volume"); onMoved: backend.volume = Math.round(value) }
+                Label { text: backend.volumeFixed ? qsTr("TV") : (translator.language, backend.volume.toLocaleString(Qt.locale(),'f',0)) + "%"; Layout.preferredWidth: 42; color: theme.colors.light_foreground }
             }
         }
     }
@@ -310,17 +311,17 @@ ApplicationWindow {
                             FieldLabel { text: qsTr("Volume"); Layout.alignment: Qt.AlignTop; Layout.topMargin: 6 }
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 2
-                                BeamCheckBox { text: qsTr("Inherit master volume"); checked: backend.cueItem.volume === undefined || backend.cueItem.volume < 0; onToggled: backend.setCueSetting("volume",checked ? -1 : backend.volume) }
+                                BeamCheckBox { text: qsTr("Inherit master volume"); enabled: !backend.volumeFixed; checked: backend.cueItem.volume === undefined || backend.cueItem.volume < 0; onToggled: backend.setCueSetting("volume",checked ? -1 : backend.volume) }
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
-                                    BeamSlider { Layout.fillWidth: true; leftPadding: 0; from: 0; to: 100; value: Math.max(0,backend.cueItem.volume || 0); enabled: backend.cueItem.volume >= 0; onMoved: backend.setCueSetting("volume",Math.round(value)); Accessible.name: qsTr("Cue volume override") }
+                                    BeamSlider { Layout.fillWidth: true; leftPadding: 0; from: 0; to: 100; value: Math.max(0,backend.cueItem.volume || 0); enabled: !backend.volumeFixed && backend.cueItem.volume >= 0; onMoved: backend.setCueSetting("volume",Math.round(value)); Accessible.name: qsTr("Cue volume override") }
                                     Label { text: backend.cueItem.volume >= 0 ? backend.cueItem.volume + "%" : qsTr("Master"); color: theme.colors.light_foreground; horizontalAlignment: Text.AlignRight; Layout.minimumWidth: 42 }
                                 }
                             }
                         }
                         Label {
                             visible: !backend.localOutput; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                            text: qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen.")
+                            text: qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen.") + (backend.volumeFixed ? " " + qsTr("This receiver’s volume is set with the TV remote.") : "")
                             color: theme.colors.light_foreground; font.pixelSize: theme.fontSize-1
                         }
                         Flow {

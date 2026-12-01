@@ -105,6 +105,7 @@ void CastOutput::read() {
       emit devicesFound(o["devices"].toVariant().toList());
     } else if (event == "connected") {
       m_deadline.stop();
+      m_fixedVolume = o["fixedVolume"].toBool();
       m_ready = true;
     } else if (event == "error") {
       m_hadError = true;
