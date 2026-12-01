@@ -197,5 +197,13 @@
   "mpv could not play this file: %1": "mpv kunne ikke afspille denne fil: %1",
   "mpv did not respond. End projection and try again.": "mpv svarede ikke. Afslut projektionen, og prøv igen.",
   "mpv exited unexpectedly: %1": "mpv blev afsluttet uventet: %1",
-  "mpv: %1": "mpv: %1"
+  "mpv: %1": "mpv: %1",
+  "Cue": "Klar",
+  "Private": "Privat",
+  "Private · starts %1": "Privat · starter %1",
+  "Select a playlist row to prepare it privately.": "Vælg en række i afspilningslisten for at gøre den klar privat.",
+  "Turn on Preview to see frames.": "Slå Forhåndsvisning til for at se billeder.",
+  "Show sampled frames": "Vis udsnit af billeder",
+  "Start projection to open the output.": "Start projektionen for at åbne udgangen.",
+  "Standby: %1": "Standby: %1"
 }

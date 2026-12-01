@@ -177,5 +177,14 @@
   "mpv could not play this file: %1": "mpv could not play this file: %1",
   "mpv did not respond. End projection and try again.": "mpv did not respond. End projection and try again.",
   "mpv exited unexpectedly: %1": "mpv exited unexpectedly: %1",
-  "mpv: %1": "mpv: %1"
+  "mpv: %1": "mpv: %1",
+  "Cue": "Cue",
+  "Private": "Private",
+  "Private · starts %1": "Private · starts %1",
+  "Select a playlist row to prepare it privately.": "Select a playlist row to prepare it privately.",
+  "Turn on Preview to see frames.": "Turn on Preview to see frames.",
+  "Show sampled frames": "Show sampled frames",
+  "Start projection to open the output.": "Start projection to open the output.",
+  "Standby: %1": "Standby: %1",
+  "Playlist": "Playlist"
 }

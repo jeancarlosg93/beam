@@ -119,6 +119,17 @@ int main(int argc, char **argv) {
                           {"DEMO-HDMI-1 · Demo display · 1920×1080"});
     backend.setScreen("DEMO-HDMI-1");
   }
+  // Documentation captures of a screening in progress: project, put the first
+  // video on air and cue the second; optionally black the output out.
+  if (!capture.isEmpty() && qEnvironmentVariableIsSet("BEAM_CAPTURE_LIVE")) {
+    QTimer::singleShot(100, &app, [&] { backend.project(); });
+    QTimer::singleShot(450, &app, [&] {
+      backend.play(0);
+      backend.cue(1);
+    });
+    if (qEnvironmentVariableIsSet("BEAM_CAPTURE_BLACKOUT"))
+      QTimer::singleShot(800, &app, [&] { backend.setBlackout(true); });
+  }
   if (!capture.isEmpty())
     QTimer::singleShot(1200, &app, [&] {
       auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());

@@ -14,6 +14,9 @@ class Theme : public QObject {
     Q_PROPERTY(bool light READ light NOTIFY changed)
     Q_PROPERTY(int fontSize READ fontSize NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
+    // Off when Hyprland's animations are off (`omarchy toggle animations`), as the
+    // shell does; every Beam animation then runs for zero milliseconds.
+    Q_PROPERTY(bool animations READ animations NOTIFY changed)
 
 public:
     explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {});
@@ -25,6 +28,7 @@ public:
     QString accent() const { return m_accent; }
     QString accentForeground() const;
     int radius() const { return m_radius; }
+    bool animations() const { return m_animations; }
 
     static QString readAccent(const QString &path);
 
@@ -44,6 +48,7 @@ private:
     QTimer m_debounce;
     QString m_hyprctl;
     int m_radius = 0;
+    bool m_animations = true;
     QProcess m_roundingProcess;
     QTimer m_roundingPoll, m_roundingTimeout;
 };
