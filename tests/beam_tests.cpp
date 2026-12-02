@@ -369,6 +369,10 @@ private slots:
     auto *receiver = findItem(window->contentItem(), "receiver");
     QVERIFY(mode && receiver && receiver->isVisible());
     QCOMPARE(mode->property("currentIndex").toInt(), 1);
+    // An MPEG-4 Part 2 file needs a Chromecast copy, offered on its own row.
+    auto *prepare = findItem(window->contentItem(), "prepareRow0");
+    QVERIFY(prepare);
+    QTRY_VERIFY_WITH_TIMEOUT(prepare->isVisible(), 5000);
     b.setOutputMode("local");
     QTest::qWait(20);
     QVERIFY(!receiver->isVisible());

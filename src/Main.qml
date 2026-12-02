@@ -366,6 +366,11 @@ ApplicationWindow {
                 Label { text: backend.playlistName + (backend.dirty ? " *" : ""); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: implicitWidth; Layout.fillWidth: true }
                 Label { text: backend.totalDuration; color: theme.colors.light_foreground; Layout.minimumWidth: implicitWidth; font.features: { "tnum": 1 } }
                 Item { Layout.fillWidth: true }
+                BeamButton {
+                    visible: !backend.localOutput && win.castPending(); bordered: true
+                    text: qsTr("Prepare all"); Accessible.name: qsTr("Prepare all for Chromecast")
+                    onClicked: backend.prepareAllForCast()
+                }
                 BeamButton { text: qsTr("Open…"); onClicked: win.openPlaylist() }
                 BeamButton { text: qsTr("Save…"); onClicked: backend.choosePlaylist("save") }
                 BeamButton { text: qsTr("Add media…"); bordered: true; onClicked: backend.chooseFiles() }
@@ -454,6 +459,18 @@ ApplicationWindow {
                                     }
                                 }
                                 MouseArea { objectName: "cueRow"+row.index; anchors.fill: parent; onClicked: backend.cue(row.index) }
+                            }
+                            BeamButton {
+                                // Chromecast copies are made on request, one at a time; nothing
+                                // needs to play first. While queued or converting this cancels.
+                                objectName: "prepareRow"+row.index
+                                readonly property bool busy: ["queued","preparing"].includes(row.modelData.castStatus)
+                                visible: !backend.localOutput && !row.modelData.missing
+                                         && (busy || ["needed","failed"].includes(row.modelData.castStatus))
+                                text: busy ? qsTr("Cancel") : qsTr("Prepare")
+                                bordered: !busy; implicitHeight: 26; font.pixelSize: win.small
+                                Accessible.name: busy ? qsTr("Cancel preparing") : qsTr("Prepare for Chromecast")
+                                onClicked: busy ? backend.cancelCastPrep(row.index) : backend.prepareForCast(row.index)
                             }
                             Label { text: backend.clock(row.modelData.duration); color: theme.colors.light_foreground; font.pixelSize: win.small; font.features: { "tnum": 1 } }
                             Row {
