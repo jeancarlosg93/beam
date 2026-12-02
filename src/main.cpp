@@ -89,6 +89,10 @@ int main(int argc, char **argv) {
   engine.load(QUrl("qrc:/Main.qml"));
   if (engine.rootObjects().isEmpty())
     return 1;
+  // A session restored in wireless mode looks for receivers right away, so the
+  // operator does not have to press Search before the first connection.
+  if (!backend.localOutput())
+    QTimer::singleShot(0, &app, [&] { backend.discoverReceivers(); });
   QObject::connect(&mpris, &Mpris::raiseRequested, &engine, [&engine] {
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     window->show();

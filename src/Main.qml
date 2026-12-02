@@ -120,7 +120,7 @@ ApplicationWindow {
                     currentIndex: backend.localOutput ? 0 : 1
                     enabled: !backend.projecting && !backend.discovering
                     Accessible.name: qsTr("Output type")
-                    onActivated: backend.outputMode = currentIndex === 0 ? "local" : "chromecast"
+                    onActivated: { backend.outputMode = currentIndex === 0 ? "local" : "chromecast"; if (currentIndex === 1) backend.discoverReceivers() }
                 }
                 BeamComboBox {
                     visible: backend.localOutput; quiet: true

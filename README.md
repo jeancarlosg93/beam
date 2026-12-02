@@ -99,8 +99,9 @@ Licensed under MIT. Theme/language infrastructure is adapted from Omarchy app te
 
 ## Wireless output: Chromecast (initial integration)
 
-Choose **Wireless · Chromecast** in the output selector, **Search**, select a
-receiver, then **Connect**. The receiver and computer must share a reachable local
+Choose **Wireless · Chromecast** in the output selector; Beam searches for
+receivers right away (and again at startup when it reopens in wireless mode), and
+**Search** looks again. Select a receiver, then **Connect**. The receiver and computer must share a reachable local
 network. **Play cue** sends only that video and its start position; choosing or
 editing the next cue stays private. Play/pause, seek, stop, master mute/volume,
 item volume, Auto next and Repeat use the receiver. Output type and receiver UUID
