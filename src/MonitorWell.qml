@@ -133,6 +133,7 @@ ColumnLayout {
                 Rectangle {
                     height: parent.height; color: theme.accent
                     width: parent.width * Math.max(0, Math.min(1, monitor.progress))
+                    x: LayoutMirroring.enabled ? parent.width - width : 0
                     Behavior on width { NumberAnimation { duration: 240 * monitor.motion } }
                 }
             }

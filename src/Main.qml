@@ -76,7 +76,7 @@ ApplicationWindow {
         id: shellPopup
         anchors.centerIn: parent; modal: true; focus: true; padding: 18
         Overlay.modal: Rectangle { color: win.modalScrim }
-        background: Rectangle { color: theme.colors.background; border.color: theme.accent; border.width: 2; radius: Math.min(6, theme.radius) }
+        background: Rectangle { color: theme.colors.background; border.color: theme.accent; border.width: 2; radius: Math.min(4, theme.radius) }
         enter: Transition { ParallelAnimation {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut }
             NumberAnimation { property: "scale"; from: .97; to: 1; duration: 180 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } } }
@@ -103,9 +103,19 @@ ApplicationWindow {
                 Layout.fillWidth: true; Layout.preferredHeight: 52
                 Layout.leftMargin: 18; Layout.rightMargin: 14; spacing: 8
                 Label { text: "Beam"; font.pixelSize: win.heading; font.weight: Font.DemiBold; Layout.rightMargin: 6 }
+                Rectangle {
+                    // Route state: accent while the audience sees media, red on blackout,
+                    // a hollow ring while the output is off.
+                    readonly property bool onAir: backend.projecting && backend.ready && (backend.mediaActive || backend.testing)
+                    implicitWidth: 8; implicitHeight: 8; radius: 4; Layout.leftMargin: 4
+                    color: backend.blackout ? theme.colors.red : onAir ? theme.accent : backend.projecting ? theme.colors.light_foreground : "transparent"
+                    border.width: backend.projecting ? 0 : 1; border.color: Qt.alpha(theme.colors.foreground, .5)
+                    Behavior on color { ColorAnimation { duration: 240 * win.motion } }
+                    Accessible.role: Accessible.Indicator; Accessible.name: backend.outputState
+                }
                 BeamComboBox {
                     objectName: "outputMode"; quiet: true
-                    Layout.fillWidth: true; Layout.minimumWidth: 110; Layout.maximumWidth: 210
+                    Layout.fillWidth: true; Layout.minimumWidth: 72; Layout.maximumWidth: 210
                     model: [qsTr("Connected display"), qsTr("Wireless · Chromecast")]
                     currentIndex: backend.localOutput ? 0 : 1
                     enabled: !backend.projecting && !backend.discovering
@@ -114,7 +124,7 @@ ApplicationWindow {
                 }
                 BeamComboBox {
                     visible: backend.localOutput; quiet: true
-                    Layout.fillWidth: true; Layout.minimumWidth: 100; Layout.maximumWidth: 360
+                    Layout.fillWidth: true; Layout.minimumWidth: 72; Layout.maximumWidth: 360
                     model: backend.screenLabels
                     currentIndex: backend.screens.indexOf(backend.screen); enabled: !backend.projecting
                     displayText: currentIndex < 0 ? qsTr("Unavailable: %1").arg(backend.screen) : currentText
@@ -123,7 +133,7 @@ ApplicationWindow {
                 }
                 BeamComboBox {
                     objectName: "receiver"; visible: !backend.localOutput; quiet: true
-                    Layout.fillWidth: true; Layout.minimumWidth: 100; Layout.maximumWidth: 360
+                    Layout.fillWidth: true; Layout.minimumWidth: 72; Layout.maximumWidth: 360
                     model: backend.receivers.map(d => d.label)
                     currentIndex: backend.receivers.map(d => d.id).indexOf(backend.receiver)
                     enabled: !backend.projecting && !backend.discovering
@@ -137,40 +147,21 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 BeamButton {
-                    visible: backend.localOutput
+                    visible: backend.localOutput; Layout.minimumWidth: implicitWidth
                     text: backend.projecting ? qsTr("End projection") : qsTr("Start projection")
                     highlighted: !backend.projecting; bordered: backend.projecting
                     enabled: backend.screens.indexOf(backend.screen) >= 0
                     onClicked: backend.projecting ? backend.endProjection() : backend.project()
                 }
                 BeamButton {
-                    visible: !backend.localOutput
+                    visible: !backend.localOutput; Layout.minimumWidth: implicitWidth
                     text: backend.projecting ? qsTr("Disconnect") : qsTr("Connect")
                     highlighted: !backend.projecting; bordered: backend.projecting
                     enabled: backend.projecting || (!backend.discovering && backend.receivers.map(d => d.id).indexOf(backend.receiver) >= 0)
                     onClicked: backend.projecting ? backend.endProjection() : backend.project()
                 }
                 IconButton { symbol: "settings"; label: qsTr("Settings"); highlighted: settings.opened; onClicked: settings.opened ? settings.close() : settings.open() }
-                AbstractButton {
-                    // Shell-style round help affordance, as in Folio; ? also opens it.
-                    id: helpButton
-                    implicitWidth: 24; implicitHeight: 24
-                    Accessible.name: qsTr("Keyboard shortcuts")
-                    ToolTip.visible: hovered; ToolTip.text: qsTr("Keyboard shortcuts"); ToolTip.delay: 400
-                    scale: down ? .92 : 1
-                    Behavior on scale { NumberAnimation { duration: 160 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
-                    contentItem: Text {
-                        text: "?"; font.family: "monospace"; font.pixelSize: win.small; font.weight: Font.DemiBold
-                        color: theme.colors.foreground; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: width / 2; color: Qt.alpha(theme.colors.foreground, helpButton.down ? .22 : helpButton.hovered ? .08 : 0)
-                        border.width: helpButton.visualFocus ? 2 : 1
-                        border.color: helpButton.visualFocus ? theme.accent : Qt.alpha(theme.colors.foreground, .4)
-                        Behavior on color { ColorAnimation { duration: 120 * win.motion } }
-                    }
-                    onClicked: help.open()
-                }
+                IconButton { symbol: "help"; label: qsTr("Keyboard shortcuts"); onClicked: help.open() }
             }
             Rule {}
 
@@ -324,7 +315,8 @@ ApplicationWindow {
                             color: backend.mediaActive ? theme.colors.foreground : theme.colors.light_foreground
                         }
                         Label {
-                            text: backend.clock(backend.duration-backend.position) + " / " + backend.clock(backend.duration)
+                            // Signed remaining time only while something plays; idle has nothing to count down.
+                            text: backend.mediaActive && backend.duration > 0 ? "−" + backend.clock(Math.max(0, backend.duration-backend.position)) : ""
                             color: theme.colors.light_foreground; font.features: { "tnum": 1 }
                         }
                     }
@@ -371,8 +363,9 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true; Layout.preferredHeight: 44; Layout.leftMargin: 18; Layout.rightMargin: 14; spacing: 8
                 SectionLabel { text: qsTr("Playlist") }
-                Label { text: backend.playlistName + (backend.dirty ? " *" : ""); font.weight: Font.DemiBold; elide: Text.ElideMiddle; Layout.maximumWidth: implicitWidth; Layout.fillWidth: true }
-                Label { text: backend.totalDuration; color: theme.colors.light_foreground; Layout.fillWidth: true; Layout.minimumWidth: implicitWidth; font.features: { "tnum": 1 } }
+                Label { text: backend.playlistName + (backend.dirty ? " *" : ""); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: implicitWidth; Layout.fillWidth: true }
+                Label { text: backend.totalDuration; color: theme.colors.light_foreground; Layout.minimumWidth: implicitWidth; font.features: { "tnum": 1 } }
+                Item { Layout.fillWidth: true }
                 BeamButton { text: qsTr("Open…"); onClicked: win.openPlaylist() }
                 BeamButton { text: qsTr("Save…"); onClicked: backend.choosePlaylist("save") }
                 BeamButton { text: qsTr("Add media…"); bordered: true; onClicked: backend.chooseFiles() }
@@ -413,13 +406,17 @@ ApplicationWindow {
                             Behavior on color { ColorAnimation { duration: (row.lit ? 120 : 600) * win.motion } }
                         }
                         Rectangle {
-                            // Live progress band behind the row that is on air.
+                            // A thin full-width track under the row that is on air, filling as it plays.
                             visible: row.isLive
-                            anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.left: parent.left
-                            width: parent.width * (backend.duration > 0 ? Math.min(1, backend.position / backend.duration) : 0)
-                            color: Qt.alpha(theme.accent, .1); radius: Math.min(4, theme.radius)
-                            Behavior on width { NumberAnimation { duration: 240 * win.motion } }
-                            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: theme.accent }
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                            anchors.leftMargin: 36; anchors.rightMargin: 8; height: 2
+                            color: Qt.alpha(theme.colors.foreground, .12)
+                            Rectangle {
+                                height: parent.height; color: theme.accent
+                                width: parent.width * (backend.duration > 0 ? Math.min(1, backend.position / backend.duration) : 0)
+                                x: LayoutMirroring.enabled ? parent.width - width : 0
+                                Behavior on width { NumberAnimation { duration: 240 * win.motion } }
+                            }
                         }
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 4; anchors.rightMargin: 4; spacing: 6
@@ -480,7 +477,7 @@ ApplicationWindow {
                 Rectangle {
                     // Drop target feedback: an accent outline while files hover.
                     anchors.fill: parent; anchors.margins: 6; color: Qt.alpha(theme.accent, .06)
-                    border.width: 2; border.color: theme.accent; radius: Math.min(6, theme.radius)
+                    border.width: 2; border.color: theme.accent; radius: Math.min(4, theme.radius)
                     opacity: dropZone.containsDrag ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: 140 * win.motion } }
                 }
@@ -713,7 +710,39 @@ ApplicationWindow {
         id: help; objectName: "shortcuts"; width: Math.min(500,win.width-48)
         ColumnLayout { anchors.fill: parent; spacing: 10
             Label { text: qsTr("Keyboard shortcuts"); font.pixelSize: win.heading; font.weight: Font.DemiBold }
-            Label { text: qsTr("Space    Play / pause\nB    Toggle blackout\nS / Esc    Stop to standby\nLeft / Right    Seek 5 seconds\nCtrl + Left / Right    Previous / next\nM    Mute / unmute\nCtrl + O    Add media\n?    Show shortcuts\nQ    Quit and close output"); lineHeight: 1.6 }
+            ColumnLayout {
+                // Shell key/value grammar: keys in keycaps on an aligned column, actions beside them.
+                Layout.fillWidth: true; Layout.topMargin: 4; spacing: 6
+                Repeater {
+                    model: [
+                        [qsTr("Space"), qsTr("Play / pause")], ["B", qsTr("Toggle blackout")],
+                        ["S / Esc", qsTr("Stop to standby")], [qsTr("Left / Right"), qsTr("Seek 5 seconds")],
+                        [qsTr("Ctrl + Left / Right"), qsTr("Previous / next")], ["M", qsTr("Mute / unmute")],
+                        ["Ctrl + O", qsTr("Add media")], ["?", qsTr("Show shortcuts")], ["Q", qsTr("Quit and close output")]
+                    ]
+                    delegate: Item {
+                        id: shortcutRow
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true; implicitHeight: 26
+                        RowLayout {
+                            anchors.fill: parent; spacing: 14
+                            Item {
+                                Layout.preferredWidth: keyMetrics.advanceWidth + 16; Layout.fillHeight: true
+                                Label {
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                    text: shortcutRow.modelData[0]; font.weight: Font.DemiBold; font.pixelSize: win.small
+                                    leftPadding: 7; rightPadding: 7; topPadding: 3; bottomPadding: 3
+                                    background: Rectangle { color: Qt.alpha(theme.colors.foreground, .08); radius: Math.min(4, theme.radius) }
+                                }
+                            }
+                            Label { text: shortcutRow.modelData[1]; color: theme.colors.light_foreground; Layout.fillWidth: true; elide: Text.ElideRight }
+                        }
+                    }
+                }
+            }
+            // Measures the widest keycap so every action starts on the same line.
+            TextMetrics { id: keyMetrics; font.family: "monospace"; font.pixelSize: win.small; font.weight: Font.DemiBold; text: qsTr("Ctrl + Left / Right") }
             BeamButton { text: qsTr("Close"); bordered: true; onClicked: help.close() }
         }
     }

@@ -15,7 +15,8 @@ Button {
     font.family: "monospace"
     font.pixelSize: theme.fontSize
     implicitHeight: Math.max(28, Math.round(theme.fontSize * 2.33))
-    implicitWidth: Math.max(implicitHeight, contentItem.implicitWidth + leftPadding + rightPadding)
+    // Rounded up with a pixel of slack: fractional glyph advances otherwise elide the last letter.
+    implicitWidth: Math.max(implicitHeight, Math.ceil(contentItem.implicitWidth) + 2 + leftPadding + rightPadding)
     padding: 6; leftPadding: Math.round(theme.fontSize * .83); rightPadding: leftPadding
     topInset: 0; bottomInset: 0; leftInset: 0; rightInset: 0
     scale: down ? .97 : 1

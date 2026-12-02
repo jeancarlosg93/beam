@@ -186,5 +186,15 @@
   "Show sampled frames": "Show sampled frames",
   "Start projection to open the output.": "Start projection to open the output.",
   "Standby: %1": "Standby: %1",
-  "Playlist": "Playlist"
+  "Playlist": "Playlist",
+  "Space": "Space",
+  "Play / pause": "Play / pause",
+  "Toggle blackout": "Toggle blackout",
+  "Left / Right": "Left / Right",
+  "Seek 5 seconds": "Seek 5 seconds",
+  "Ctrl + Left / Right": "Ctrl + Left / Right",
+  "Previous / next": "Previous / next",
+  "Mute / unmute": "Mute / unmute",
+  "Show shortcuts": "Show shortcuts",
+  "Quit and close output": "Quit and close output"
 }

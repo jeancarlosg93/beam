@@ -14,7 +14,9 @@ Slider {
         width: control.availableWidth; height: 4; radius: 2
         color: Qt.alpha(theme.colors.foreground, .16)
         Rectangle {
-            width: control.visualPosition * parent.width; height: parent.height; radius: 2
+            // Fill grows from the start edge, which is the right edge when mirrored.
+            width: control.position * parent.width; x: control.mirrored ? parent.width - width : 0
+            height: parent.height; radius: 2
             color: !control.enabled ? Qt.alpha(theme.colors.foreground, .25) : control.accent ? theme.accent : Qt.alpha(theme.colors.foreground, .8)
             Behavior on width { enabled: !control.pressed; NumberAnimation { duration: 140 * control.motion; easing.type: Easing.OutCubic } }
         }

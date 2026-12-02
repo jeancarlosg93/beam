@@ -23,4 +23,9 @@ FIRST VIEWPORT: 48px header: Beam, output route chip with state dot, Blackout, E
 
 FORM: Preview/Program monitors, position 4 on my ordered list of 7. seed:177694d9c13e4600. Signature interaction: Take slides a ghost of the Preview frame into Program (ease-out 0.23,1,0.32,1, ~420ms) while Program's state slate crossfades; Blackout irises Program to black. Motion grammar: shell durations (60–180ms controls, 180/120 popups, 240–420 state), all via duration() that returns 0 when Hyprland animations are off; reordered rows move in place and a changed row stays lit until noticed.
 
+ADAPTATIONS (recorded after the first finish review):
+- Route: output type and display/receiver stay as two quiet header combos beside an 8px route-state dot (accent on air, red on blackout, hollow when off), not a chip opening a popover. Reason: the routing controls must remain visible, directly operable window controls (the window tests assert the receiver combo is visible in the main layout at 620×540), and a popover adds a click before every projection.
+- Blackout lives on the Output monitor's tool row, next to the picture it blacks out, instead of the header. Reason: it acts on that monitor, and the header must hold the protected primary projection action at minimum width.
+- The live timeline sits under the Output monitor (elapsed, scrubber, signed remaining) and the transport row keeps buttons, speed and volume. Reason: position belongs to what the audience sees; it mirrors the private start scrubber under Cue.
+
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

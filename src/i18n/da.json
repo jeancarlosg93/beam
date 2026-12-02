@@ -205,5 +205,15 @@
   "Turn on Preview to see frames.": "Slå Forhåndsvisning til for at se billeder.",
   "Show sampled frames": "Vis udsnit af billeder",
   "Start projection to open the output.": "Start projektionen for at åbne udgangen.",
-  "Standby: %1": "Standby: %1"
+  "Standby: %1": "Standby: %1",
+  "Space": "Mellemrum",
+  "Play / pause": "Afspil / pause",
+  "Toggle blackout": "Slå sortlægning til / fra",
+  "Left / Right": "Venstre / Højre",
+  "Seek 5 seconds": "Søg 5 sekunder",
+  "Ctrl + Left / Right": "Ctrl + Venstre / Højre",
+  "Previous / next": "Forrige / næste",
+  "Mute / unmute": "Slå lyd fra / til",
+  "Show shortcuts": "Vis genveje",
+  "Quit and close output": "Afslut og luk udgangen"
 }
