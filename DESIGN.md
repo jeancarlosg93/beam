@@ -1,153 +1,288 @@
 ---
 name: Beam
-description: A compact Omarchy shell-style video projection controller.
+description: A Preview / Program projection controller on Omarchy 4.6's shell kit, following the live desktop theme.
 colors:
+  accent-fallback: "#FFD60A"
   background-fallback: "#0e0e10"
   foreground-fallback: "#eeeeef"
-  secondary-fallback: "#b6b6bf"
-  selection-fallback: "#35353c"
+  muted-foreground-fallback: "#b6b6bf"
   red-fallback: "#ef667a"
-  accent-fallback: "#FFD60A"
+  media-black: "#000000"
+  media-white: "#ffffff"
+  media-blackout-red: "#ff5c6c"
+  media-badge-scrim: "#000000b8"
+  modal-scrim: "#00000099"
 typography:
+  heading:
+    fontFamily: "monospace"
+    fontSize: "16px"
+    fontWeight: 600
+  title:
+    fontFamily: "monospace"
+    fontSize: "14px"
+    fontWeight: 600
   body:
     fontFamily: "monospace"
-  body-size-fallback:
     fontSize: "12px"
+    fontWeight: 400
+  label:
+    fontFamily: "monospace"
+    fontSize: "11px"
+    fontWeight: 600
+    letterSpacing: "1.2px"
+  slate:
+    fontFamily: "monospace"
+    fontSize: "14px"
+    fontWeight: 600
 rounded:
-  square: "0px"
-  slider-track: "2px"
-  slider-handle: "6px"
+  control-fallback: "0px"
+  control-max: "4px"
+  chip-max: "3px"
+  track: "2px"
+  pill: "9999px"
 spacing:
-  tight: "3px"
-  small: "8px"
-  outer: "16px"
+  hairline: "1px"
+  xs: "4px"
+  sm: "6px"
+  md: "8px"
+  inner-gutter: "14px"
+  gutter: "18px"
+  section: "22px"
 components:
+  header:
+    height: "52px"
+    padding: "0px 14px 0px 18px"
   button:
-    rounded: "{rounded.square}"
+    rounded: "{rounded.control-max}"
     height: "28px"
     padding: "6px 10px"
-  icon-button:
-    rounded: "{rounded.square}"
-    width: "28px"
+    typography: "{typography.body}"
+  button-primary:
+    backgroundColor: "{colors.accent-fallback}"
+    rounded: "{rounded.control-max}"
     height: "28px"
-    padding: "5px"
+    padding: "6px 10px"
+  button-tool:
+    rounded: "{rounded.control-max}"
+    height: "26px"
+    typography: "{typography.label}"
+  icon-button:
+    rounded: "{rounded.control-max}"
+    size: "28px"
+  take-button:
+    backgroundColor: "{colors.accent-fallback}"
+    rounded: "{rounded.pill}"
+    size: "44px"
+  transport-play:
+    backgroundColor: "{colors.foreground-fallback}"
+    textColor: "{colors.background-fallback}"
+    rounded: "{rounded.pill}"
+    size: "40px"
   combo-box:
-    rounded: "{rounded.square}"
+    rounded: "{rounded.control-max}"
     height: "28px"
     padding: "0px 28px 0px 10px"
-  checkbox:
-    height: "28px"
-  queue:
-    rounded: "{rounded.square}"
-  queue-row:
+  combo-popup:
+    backgroundColor: "{colors.background-fallback}"
+    rounded: "{rounded.control-max}"
+    padding: "2px"
+  text-field:
+    rounded: "{rounded.control-max}"
+    height: "26px"
+    padding: "0px 8px"
+  toggle:
+    rounded: "{rounded.pill}"
+    width: "38px"
+    height: "20px"
+  slider:
+    rounded: "{rounded.track}"
+    height: "24px"
+  monitor-well:
+    backgroundColor: "{colors.media-black}"
+    textColor: "{colors.media-white}"
+    rounded: "{rounded.control-max}"
+  monitor-badge:
+    backgroundColor: "{colors.media-badge-scrim}"
+    textColor: "{colors.media-white}"
+    rounded: "{rounded.chip-max}"
+    padding: "3px 7px"
+  playlist-row:
+    rounded: "{rounded.control-max}"
     height: "44px"
-  slider-handle:
-    rounded: "{rounded.slider-handle}"
-    width: "12px"
-    height: "12px"
+  shell-popup:
+    backgroundColor: "{colors.background-fallback}"
+    rounded: "{rounded.control-max}"
+    padding: "18px"
+  settings-drawer:
+    backgroundColor: "{colors.background-fallback}"
+    width: "440px"
+    padding: "10px 16px 16px 20px"
+  keycap:
+    rounded: "{rounded.control-max}"
+    padding: "3px 7px"
+    typography: "{typography.label}"
 ---
 
 # Design System: Beam
 
 ## Overview
 
-**Creative North Star: “The Omarchy shell projection panel.”** Beam follows Omarchy shell panels in Operate mode: compact monospace typography, square flat controls, thin borders, and the live desktop palette. The user's shell-panel direction supersedes the earlier large dark Material controller. Light and dark themes are equally native to the system.
+**Creative North Star: "Two Monitors and a Take"**
+
+Beam is a broadcast-style operator panel drawn in Omarchy 4.6's shell kit. The window is two monitors side by side, a private Cue on the left and the audience's Output on the right, with one round accent Take between them. Nothing reaches the screen until Take, and the interface makes that legible: the Cue well is quiet and labeled private; the Output well carries the accent frame, tally dot and progress only while the audience is actually seeing media. Transport, playlist and toggles sit below as a calm, dense work surface.
+
+Every colour, the base type size, the corner radius and whether anything moves at all are read from the desktop live. Colours come from `~/.local/state/omarchy/current/theme/colors.toml`, base size from `shell.toml` (`base-size`, clamped 8 to 24), corners from Hyprland's effective `decoration:rounding` (capped at 4px inside Beam), and motion from Hyprland's `animations:enabled`. The frontmatter holds only the fallbacks Beam uses when those sources are missing (the dark fallback palette, 12px base, square corners) and the fixed media-well colours that never follow the theme. Light themes and dark themes are equally native; the rendered review set uses Catppuccin Latte and Tokyo Night.
+
+Controls are borderless at rest and speak through alpha state fills of the foreground. Accent is spent on four things only: the primary action in a region, the cue selection, the on-air signal, and focus. Red is spent only on Blackout and errors. Motion follows the shell's grammar: one ease-out curve, short durations, a small press scale, and zero milliseconds everywhere when Hyprland animations are off.
 
 **Key Characteristics:**
-
-- Full live palette and shell base-font size.
-- Dense single-window controls with a flexible playlist.
-- Square buttons and fields, small circular slider handles.
-- Separate mpv media/standby output; no competing controller preview.
-
-Portable frontmatter records actual fixed geometry and explicitly named fallback values. Dynamic QML bindings live in `.impeccable/design.json`; fallback colors are not a screenshot palette or fixed runtime theme.
+- Preview / Program layout: two equal 16:9 black monitor wells with a round accent Take between them.
+- Omarchy 4.6 shell kit: borderless controls, foreground alpha state fills, 1px form borders, 2px accent-bordered popups.
+- Live theme: palette, base size, rounding and the animations toggle all follow the desktop without restart.
+- Monospace at the shell type scale, one face for everything.
+- Flat: depth comes from tonal fills, hairline rules and accent outlines, never shadows.
+- Motion that explains state (Take ghost, Blackout iris, slate crossfade, tally pulse) and disappears entirely when animations are off.
 
 ## Colors
 
-### Primary
+A live, theme-owned palette spent sparingly: neutrals carry the window, one accent carries attention, red carries danger, and the monitor wells stay true black in every theme.
 
-The accent comes from `theme.accent`, read from `~/.local/state/omarchy/current/theme/colors.toml`. It marks projection status, highlighted transport, and focused controls. Highlighted text buttons retain the theme foreground over a translucent accent surface; they are no longer solid accent buttons with contrast-selected ink.
+### Primary
+- **Theme Accent** (`theme.accent`, fallback `{colors.accent-fallback}`): the one solid primary action per region (Start projection, Connect, empty-state Add media, Save in the discard dialog), the Take disc, the cued playlist row (accent at .16), the on-air Output frame, tally dot and live badge, the timeline fill and live row progress, current option text in dropdowns, popup borders, focus rings, section labels and the checked toggle track. Text on an accent fill is `theme.accentForeground`, black or white chosen by WCAG relative luminance (threshold .179).
+
+### Secondary
+- **Theme Red** (`theme.colors.red`, fallback `{colors.red-fallback}`): Blackout only (checked Blackout button fill, red Output frame, red tally, red route dot) and errors (error band text over red at .10, missing-file titles, failed Chromecast preparation notes). On a filled red button the text is white on light themes and the theme background on dark themes.
+- **Theme Yellow** (`theme.colors.yellow`, falls back to the accent): the moved-row glow at .18, the one place a second palette hue appears.
 
 ### Neutral
+- **Theme Background** (`theme.colors.background`, fallback `{colors.background-fallback}`): window, popups, drawer, and the glyph colour on the filled transport Play disc.
+- **Theme Foreground** (`theme.colors.foreground`, fallback `{colors.foreground-fallback}`): text, icons, and the base of every alpha state fill, rule and border.
+- **Theme Muted Foreground** (`theme.colors.light_foreground`, fallback `{colors.muted-foreground-fallback}`): secondary text (paths, durations, times, field labels, notes), idle monitor labels, row numbers, and the route dot while projecting with nothing on air.
+- **Media Black / Media White** (`{colors.media-black}`, `{colors.media-white}`): the monitor wells, the Take ghost and the standby thumbnail. Slate detail text is white at .72; the well's progress track is white at .18.
+- **Media Blackout Red** (`{colors.media-blackout-red}`): the BLACKOUT word and blackout slate title inside a well, fixed because the well is always black.
+- **Media Badge Scrim** (`{colors.media-badge-scrim}`, black at 72%): the corner badge on an idle well. **Modal Scrim** (`{colors.modal-scrim}`, black at 60%): behind the drawer and dialogs.
 
-`theme.colors.background` supplies both window and playlist backgrounds. `foreground` supplies primary text, vectors, and alpha-derived borders; `light_foreground` supplies secondary copy and unselected paths in both theme modes. The selected row path uses `foreground` for sufficient contrast over `selection`. The current playlist row uses `selection`, rather than a fixed dark surface or accent wash. Hover uses foreground at 0.08 alpha. Playlist borders use foreground at 0.16 alpha; structural dividers use 0.12.
+### Named Rules
+**The State Fill Rule.** Interactive surfaces are tinted foreground, never new colours: rest 0 (or .04 when the control must read as a field or a lone bordered action), hover and keyboard focus .08, checked or highlighted .18, pressed .22. Form borders are foreground at .4 (hover .25, disabled .16). Hairline rules are foreground at .12; the drawer edge at .20.
 
-### Semantic feedback
+**The Accent Wash Rule.** Selection is accent at .16 (the cued row, and the cue chip in settings that mirrors it). A solid accent fill is reserved for one primary action per region and the Take disc.
 
-Missing-file text uses `theme.colors.red`. Error banners combine this role with a 0.1-alpha red background. All six-digit hex color entries in colors.toml are loaded; missing roles retain Theme defaults. The frontmatter records the fallback values used by these components, not the active light palette. Theme also initializes `dark_background` and `lighter_background`, which current custom QML surfaces do not use.
+**The Red Means Dark Rule.** Red appears only when the audience's picture is being withheld (Blackout) or something has failed. It is never decoration and never a hover.
 
-**The Whole Theme Rule.** Keep playlist, controls, text, selection, and feedback bound to their live roles. Do not retain a hardcoded dark playlist inside a light shell theme. Material mode follows the file's `mode = "light"`; otherwise it is dark.
+**The True Black Well Rule.** Monitor wells are black with white slate text in every theme, so the operator reads the picture, not the chrome.
 
 ## Typography
 
-All controller text uses the system `monospace` alias, matching the shell's font choice without naming a specific installed family. Body size binds to `theme.fontSize`, read live from shell.toml `base-size`, clamped to 8–24 logical pixels with the documented fallback. Header size is base+4; current-item title and help heading are base+2; playlist and empty-state headings are base+1; queue paths are base−1. At the fallback base these are 16, 14, 13, and 11 logical pixels respectively. Header, playlist, and current-item titles are demi-bold; active queue names also become demi-bold.
+**Display Font:** none; Beam has no display face.
+**Body Font:** system `monospace` alias (the Omarchy shell font)
+**Label/Mono Font:** the same `monospace`
 
-Elide titles on the right and paths/standby filenames in the middle. Preserve translation-aware labels and Qt text-direction mirroring. QML pixel sizes are logical desktop units; `px` in frontmatter is portable notation, not CSS source.
+**Character:** One monospace face at the shell's scale, differentiated by size steps and DemiBold weight, never by a second family. Numerals that change (times, volume, durations) use tabular figures (`tnum`).
+
+### Hierarchy
+All sizes derive live from `theme.fontSize` (shell `base-size`); frontmatter values are at the 12px fallback.
+- **Heading** (600, base × 1.33): the "Beam" wordmark, the Settings drawer title, the Keyboard shortcuts dialog title.
+- **Title** (600, base × 1.17): dialog titles and the empty-playlist headline.
+- **Body** (400 or 600, base): controls, playlist titles (600 when cued or live), the monitor title lines, labels.
+- **Label** (600, max(11, base × .92), 1.2px tracking, uppercase): section labels (Playlist and Settings sections, in accent) and monitor labels (Cue, Output; muted when idle, accent on air, red on blackout). At the same size without the caps treatment it sets small text: paths, row durations, notes, compact tool buttons, keycaps, well badges and slate detail.
+- **Slate** (600, base + 2): the one-message title centred in a monitor well; the BLACKOUT word is Bold (700) with 2px tracking.
+
+### Named Rules
+**The One Face Rule.** Everything is set in the shell monospace. Hierarchy comes from the five steps above and weight 600, never from a second family or a size outside the scale.
+
+**The Label Names a Region Rule.** Uppercase tracked labels name a working region (a monitor, the playlist, a settings group), open that region (inline in a monitor's tool row, or heading a settings group), and never stand as a decorative line above a headline.
 
 ## Layout
 
-Default window: 800×580 logical pixels. Minimum: 620×540. One column uses the outer spacing token for margins and small spacing between major groups. Output selection and projection action lead, followed by guidance and inline standby controls. Playlist occupies the flexible center, with a 100-pixel minimum height, one-pixel inner inset, clipped scrolling, and compact rows. Each row uses 12-pixel left and 8-pixel right insets, with small gaps.
+A single window, default 960 × 740 and minimum 620 × 540, laid out as a vertical stack: a 52px header; a hairline rule; an error band that opens only when needed; the monitor stage; the transport row; a rule; the playlist header and list, which takes all remaining height (at least 96px); a rule; and a 40px toggles footer.
 
-Continue automatically and Repeat playlist sit below the queue. Current media, state, speed, timeline, transport, and volume remain grouped below a divider. At reduced sizes the queue gives up height and scrolls; there are no browser breakpoints. The help popup is centered, uses outer padding, and caps width at the smaller of 500 or window width minus 48. The speed selector is 78 pixels wide; volume's preferred slider width is 100.
+Horizontal gutters are 18px on the leading edge and 14px on the trailing edge where the row ends in icon buttons (header, transport, playlist header, footer), 18px on both sides around the monitors. The playlist list is inset 10px so its row fills sit just inside the gutter.
+
+The monitor stage is three columns: Cue, a 76px Take column, Output, separated by 8px. Each well keeps a true 16:9 picture: its height is the smaller of the column width × 9/16 and 55% of the window height left after 330px of chrome, never below 84px; when height is scarce the well narrows and centres rather than distorting. The Take disc is vertically centred on the wells. Each monitor stacks a 28px label-and-tools row, the well, a 28px title line, and its scrubber (private start under Cue, live elapsed and scrubber under Output).
+
+Spacing runs in small steps: 4px inside tool rows, 6px between related controls and monitor parts, 8px between independent controls, 14 to 18px gutters, 22px between settings sections. The Settings drawer slides from the trailing edge, `min(440, window − 40)` wide; dialogs are centred, `min(460–500, window − 48)` wide.
+
+The whole layout mirrors for right-to-left languages (`LayoutMirroring` on the root, inherited by children); fills, progress bars, slider tracks, toggle knobs and combo indicators all flip with it.
+
+### Named Rules
+**The Playlist Always Shows Rule.** Monitors give up height before the playlist loses its rows; the list keeps a 96px floor at the minimum window size.
 
 ## Elevation & Depth
 
-Custom surfaces are flat. Alpha-derived fills and one-pixel outlines convey hover, focus, selection, and grouping without custom shadows. Qt Quick Controls Material remains the underlying control framework, but button, combo box, checkbox, slider, icon button, and help-popup visuals are explicitly shell-styled. Do not reintroduce the previous spacious Material appearance.
+Beam is flat. There are no drop shadows anywhere. Depth is conveyed by tonal alpha fills over the background, 1px hairline rules (foreground at .12) between bands, a 1px foreground-at-.20 edge on the drawer, a modal scrim behind drawer and dialogs, and 2px accent borders on floating surfaces (dropdown lists, dialogs, the Take ghost). The monitor wells read as recessed because they are true black against a themed ground.
+
+### Named Rules
+**The Outline Lifts Rule.** A surface that floats above the window gets a 2px accent border and the modal scrim, never a shadow.
 
 ## Shapes
 
-Buttons, dropdowns, checkboxes, playlist, and popup backgrounds are square. Check indicators are 14×14 with an 8×8 square checked mark. Slider tracks are four pixels tall with the track rounding token; handles use the circular handle token. Icon artwork is 16×16 inside the icon-button geometry.
+Corners follow Hyprland: every control, well, row, popup and field uses `min(4, theme.radius)`, so Beam is square on Omarchy's default and gently rounded (never past 4px) when the desktop rounds windows. Small chips (well badges, standby thumbnail) cap at 3px. The on-air frame sits 3px outside the well with radius well + 3, so it stays concentric.
 
-Hyprland rounding is still read into `theme.radius` and supplied to Material's roundedScale, and the error banner uses it as a QML radius. This does not override the custom components' explicit square geometry. No-Hyprland fallback is zero; Material roundedScale and Rectangle.radius are different Qt properties.
+Three shapes are always round regardless of theme rounding: the Take disc (44px), the filled transport Play disc (40px), and the 8px status dots (route and tally). Slider knobs (14px) and slider tracks (4px tall, 2px radius) are round too. Toggle switches are pills only when `theme.radius > 0` and square otherwise, matching the shell's toggle.
+
+Icons are 24-unit SVG line glyphs drawn with 1.7 stroke and round caps and joins, tinted at render time; 16px in standard icon buttons, 18px in the filled discs.
 
 ## Components
 
-### Buttons and icon controls
+All components bind `theme.*` directly and multiply every duration by `motion` (1, or 0 when Hyprland animations are off). Press feedback is a scale to .97 over 160ms on the shell ease-out curve (`[0.23, 1, 0.32, 1]`); the two filled discs press to .92.
 
-`BeamButton` has compact fixed-height geometry, foreground text, and a one-pixel outline. Default background is foreground at 0.04 alpha; flat buttons are transparent without a border at rest. Hover/focus uses 0.08 alpha and pressed uses 0.22; highlighted rest uses accent at 0.12. Highlighted/focused borders use accent at 0.4 alpha; disabled borders use 0.16. Disabled text opacity is 0.4. Labels remain centered plain text with right elision.
+### Buttons
+- **Shape:** control corners (`min(4, theme.radius)`), height `max(28, round(base × 2.33))`, horizontal padding `round(base × .83)`.
+- **Default:** borderless and transparent at rest; hover or keyboard focus fills foreground at .08 with a 1px foreground-at-.25 outline; pressed .22; checked .18. Text in foreground; disabled text at .4.
+- **Primary (`highlighted`):** solid accent fill, accent-foreground text; hover .9, pressed .82, disabled .35. One per region.
+- **Bordered:** a quiet outline (foreground at .4) over a .04 fill, for secondary actions that sit alone (End projection, Add media in the playlist header, every settings action).
+- **Danger (Blackout):** a bordered tool button that, when checked, fills solid red.
+- **Tool size:** 26px tall at the label size, for monitor tool rows (Preview, Blackout).
+- **Focus:** a 2px accent outline replaces the border.
 
-`IconButton` uses foreground or highlighted accent, with disabled icon opacity 0.35. Its surface is transparent at rest, foreground at 0.08 for hover/focus and 0.18 when pressed; keyboard focus adds an accent border. Accessible names and 500ms tooltips identify vector actions.
+### Icon Buttons
+- **Standard:** 28px square, 16px glyph in foreground (accent when `highlighted`, e.g. the live row's play and the open Settings button), transparent at rest, .08 on hover and focus, .22 pressed. A tooltip with the accessible name appears after 400ms.
+- **Take disc (`accentFill`):** 44px round accent disc with an accent-foreground arrow, captioned "Play cue" in small text below.
+- **Transport Play (`filled`):** 40px round foreground disc with a background-coloured glyph.
 
-### Dropdowns and checkboxes
+### Inputs / Fields
+- **Dropdown:** a bordered field (.04 fill, 1px foreground-at-.4 border) with a 14px chevron drawn as a 1.3px stroke that rotates 180° on open over 160ms. `quiet` drops the border and fill at rest (header routing, playback speed, preview rate) and shows them on hover.
+- **Dropdown list:** a shell popup card, background fill, 2px accent border, 2px inner padding, at least 180px wide and at most 260px tall; rows fill .08 on hover and .18 when highlighted, with the current choice in accent text. It fades in from .97 scale over 180ms and out over 120ms.
+- **Text field (cue start):** 26px, .04 fill and 1px foreground-at-.4 border; focus fills .08 with a 2px accent border. Right-aligned numerals.
+- **Slider:** 4px track at foreground .16; fill at foreground .8, or accent for the live timeline; a 14px foreground knob that grows to 1.15 under the pointer or focus (110ms). The fill and knob glide to new values over 140ms but follow the pointer directly while dragging.
+- **Toggle:** a 38 × 20 track at foreground .18 (.26 hover) with a 14px background-coloured knob; checked, the track turns accent and the knob takes the accent foreground and slides over 120ms. Label 46px from the track's leading edge.
+- **Disabled:** content at .4 to .45 opacity; slider knobs hide.
 
-`BeamComboBox` uses foreground text, a drawn chevron, a square outlined field, and a square popup on the live background. The popup scrolls above a 240-pixel height cap. Focus changes its border to accent. `BeamCheckBox` replaces both previous switch and checkbox visuals with a compact square indicator and foreground square checked mark; focus outlines the indicator in accent.
+### Navigation
+The header is the only navigation. "Beam" in the heading size, an 8px route dot (accent on air, red on blackout, muted while projecting with nothing on air, a hollow 1px ring when output is off), two quiet routing dropdowns (output type, then display or receiver), a spacer, the projection action (primary while off, bordered while on), and the Settings and Keyboard shortcuts icon buttons. A hairline rule closes it.
 
-### Sliders
+### Monitor Well (signature)
+A label row (tally dot, uppercase label, muted detail, trailing tools), then a true-black 16:9 well. Without a frame the well shows a centred slate: one title in the slate size and up to two lines of white-at-.72 detail, hidden below 90px of well height. When the slate's message changes it crossfades (out 90ms, in 200ms ease-out). A corner badge (cue number, or the output state) sits 8px from the top-left on the scrim, or on the accent when live. A 3px progress track runs along the well's bottom edge while media plays.
 
-`BeamSlider` uses a foreground-alpha track and progress fill with a small circular foreground handle. Disabled handles use the selection role. Keyboard focus adds a two-pixel accent handle border. The control's implicit height is 24, with six-pixel horizontal padding.
+On air, a 2px accent frame fades in around the well (240ms), the label turns accent and the tally dot pulses between 1 and .35 opacity (900ms each way, in-out sine, only while animations are on). On Blackout the frame and tally turn red, a black iris disc grows from the centre over 260ms to cover the picture, and the word BLACKOUT fades in at the centre in the fixed blackout red.
 
-### Playlist and output
+### Take Ghost (signature)
+When a cue or a playlist row is taken, a black card with a 2px accent border carrying the cue frame (or its title) flies from its source into the Output well over 420ms on the ease-out curve, holding .95 opacity for 300ms and fading over 160ms. Playback starts immediately; the ghost never delays it, and it is skipped entirely when animations are off.
 
-The playlist follows the complete live theme, including selection and secondary text. Each row retains play, title/path, move, and remove actions. The empty state explains drop and Add media entry points. Output selection disables while projection is active. Standby names either Black screen or the chosen image; Use black appears only when an image exists.
+### Playlist Rows
+44px rows with control corners: number (accent when live, also the drag handle for reordering), a play icon button, title over a small muted path or status note (middle-elided), a small duration, then up, down and remove icon buttons that rest at .45 opacity until the row is hovered or cued. The cued row fills accent at .16; hover fills foreground at .06; a live row draws a 2px accent progress track along its bottom edge. A row the operator just moved stays lit in yellow at .18 for 2600ms or until it is hovered, fading back over 600ms. Rows enter by fading and sliding 16px (240ms), and displaced and moved rows glide into place (240ms). Dropping files over the list shows a 2px accent outline over an accent-at-.06 wash.
 
-### Standby signature
-
-The separate mpv output stays open on Stop or noncontinuous EOF, returning to black or the chosen image. Pause retains the media frame. State copy distinguishes projection off, connecting, standby, playing, and paused. Preserve accessible control names, existing keyboard shortcuts, native interaction semantics, and the shortcut popup.
+### Cards / Containers
+- **Shell popup (dialogs):** centred, background fill, 2px accent border, 18px padding, over the modal scrim; enters from .97 scale and 0 opacity over 180ms ease-out and leaves over 120ms.
+- **Settings drawer:** trailing-edge drawer over the modal scrim, background fill with a 1px foreground-at-.20 edge; opens over 260ms ease-out and closes over 180ms. Sections are divided by hairline rules and titled with accent section labels, with optional small muted notes; forms are two-column grids of muted field labels and full-width controls.
+- **Error band:** a full-width strip of red at .10 under the header whose height opens and closes over 240ms ease-out, with red text and a Dismiss button.
+- **Keycaps:** small DemiBold key names on a foreground-at-.08 chip, right-aligned in a measured column so every action starts on one line.
 
 ## Do's and Don'ts
 
 ### Do:
-
-- **Do** inherit the full live palette and shell font size, including the playlist.
-- **Do** retain compact square controls and small circular slider handles.
-- **Do** keep display/standby above the flexible queue and transport below it.
-- **Do** check light, dark, compact, empty, and translated states when changing visuals.
+- **Do** bind every colour, size, corner and duration to `theme` (`theme.colors.*`, `theme.accent`, `theme.accentForeground`, `theme.fontSize`, `theme.radius`, `theme.animations`); use the frontmatter values only as fallbacks.
+- **Do** express interaction state as foreground alpha: .04 rest field, .08 hover and focus, .18 selected, .22 pressed; selection as accent at .16.
+- **Do** multiply every duration by the animations switch so motion is zero when Hyprland animations are off, and use the shell ease-out `[0.23, 1, 0.32, 1]` for entrances and state moves (60 to 180ms controls, 180 in and 120 out popups, 240 to 420ms state changes).
+- **Do** cap corners at `min(4, theme.radius)` and keep the Take disc, Play disc, status dots and slider knobs round.
+- **Do** keep monitor wells true black with white slate text and a strict 16:9 picture in every theme.
+- **Do** give each region at most one solid accent action; use bordered or borderless buttons for everything else.
+- **Do** mirror the layout for right-to-left languages, including fills, progress and knobs.
 
 ### Don't:
-
-- **Don't** freeze fallback dark colors into QML or document them as the active light theme.
-- **Don't** restore oversized rounded Material buttons or large typography.
-- **Don't** invent browser breakpoints, CSS replicas, or static font sizes for dynamic roles.
-- **Don't** merge pause, stop, and standby into one state or add a competing controller preview.
-
-## Beam 0.2 screening controls
-
-The collapsed controller remains 800×580, usable at 620×540. The header now groups output status, Blackout, Preview and Settings; display routing sits immediately below. Playlist name/Open/Save/Add lead the flexible queue. A row number is its drag handle, the row body selects a private cue, and the existing play icon remains an explicit audience action. Cue selection uses `selection`; the live row's play icon and title weight identify the active item independently. Per-item durations sit before the retained move/remove controls. Totals distinguish unknown media.
-
-The cue strip has title, start seconds, Play cue and a private scrubber. Live title, elapsed/remaining timeline and ordinary transport remain below a divider. Preview adds a 140-pixel row and expands the window to 740 pixels when opened by the operator. Two explicitly labeled black media surfaces show sampled Output and Private cue; white labels on translucent black remain legible independent of media content. Output state labels include unmistakable BLACKOUT. A compact Output preview selector above the preview pair offers Low (700ms, default) and Smooth (84ms target, up to 12 fps), persisted per session; showing a cue does not start another playback timeline.
-
-Occasional controls live in a compact, scrollable right-hand settings drawer (maximum 440 pixels): audio destination/blackout policy, display setup, standby image, playlist exchange, and private presentation settings. Opening the drawer performs no playback action. The drawer has a fixed header (Settings at base+2 with a flat Close) over a scrolling body of divided sections: a section heading, an optional base−1 secondary note, then its controls. Private cue settings lead because they follow the selected row; a `selection`-colored band repeats that row's number and title, and cue fields use a two-column grid with secondary-colored labels. Standby image shows a 64×36 thumbnail of what the audience sees. Wrapping button rows use Flow so translations do not clip. Audio output relies on the device list's own System default entry rather than a duplicate button. Input fields share square outlined geometry and 28-pixel height. Unsaved named-playlist changes use a protected save/discard decision before loading another playlist; quitting never prompts, because session recovery keeps the playlist automatically.
-
-All operational additions inherit palette/font roles and are translatable. Media/identify surfaces deliberately use black/white for audience confidence and screen legibility. Normal motion remains native control feedback; no decorative animation is added.
-
-Modal backdrops use 60% black (`#99000000`) in both themes, including the settings drawer, shortcuts, and playlist confirmation dialogs. The dialog surface keeps the active theme palette.
+- **Don't** add drop shadows; floating surfaces get the 2px accent border and the scrim.
+- **Don't** use red for anything but Blackout and errors.
+- **Don't** light the Output well's accent frame, tally or live badge unless the audience is actually seeing media.
+- **Don't** introduce a second font family or sizes outside the five-step scale.
+- **Don't** let motion delay an action: Take plays at once and its ghost is decoration on top.
+- **Don't** hard-code theme colours; the only fixed colours are the media-well blacks, whites, blackout red and the two scrims.
