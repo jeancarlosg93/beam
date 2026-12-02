@@ -52,13 +52,24 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
     m_cue = m_queue.index(o["cueId"].toString());
     if (m_cue < 0 && count())
       m_cue = 0;
+    for (const auto &id : o["castPrepIds"].toArray())
+      if (m_queue.index(id.toString()) >= 0)
+        m_resumePrep << id.toString();
+    m_savedPrep = m_resumePrep;
   }
   connect(&m_queue, &MediaQueue::updated, this, [this] {
+    resumePreparation();
     emit playlistChanged();
     emit changed();
   });
   connect(&m_queue, &MediaQueue::failed, this, &Backend::fail);
   connect(&m_prep, &CastPrep::updated, this, &Backend::playlistChanged);
+  // Keep the saved preparation list current, without rewriting the session
+  // on every progress tick.
+  connect(&m_prep, &CastPrep::updated, this, [this] {
+    if (m_prep.pending() + m_resumePrep != m_savedPrep)
+      save();
+  });
   connect(&m_prep, &CastPrep::failed, this,
           [this](const QString &title, const QString &message) {
             fail(tr("Could not prepare %1 for Chromecast: %2")
@@ -296,7 +307,9 @@ void Backend::save() {
                       {"blackoutAudio", m_blackoutAudio},
                       {"previewMode", m_previewMode},
                       {"playlistFile", m_playlistFile},
-                      {"dirty", m_dirty}};
+                      {"dirty", m_dirty},
+                      {"castPrepIds", QJsonArray::fromStringList(m_prep.pending() + m_resumePrep)}};
+  m_savedPrep = m_prep.pending() + m_resumePrep;
   if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 ||
       !f.commit())
     fail(tr("Could not save the playlist session. Check available disk space "
@@ -725,6 +738,31 @@ QVariantList Backend::playlist() const {
     out[i] = row;
   }
   return out;
+}
+void Backend::resumePreparation() {
+  if (m_resumePrep.isEmpty())
+    return;
+  const auto ids = m_resumePrep;
+  for (const auto &id : ids) {
+    const int i = m_queue.index(id);
+    if (i < 0) {
+      m_resumePrep.removeAll(id);
+      continue;
+    }
+    const auto &item = m_queue.items[i];
+    if (!item.castKnown)
+      continue; // Its probe has not answered yet.
+    m_resumePrep.removeAll(id);
+    if (!item.castCompatible() && !m_prep.prepared(item) &&
+        QFileInfo(item.path).isReadable())
+      m_prep.enqueue(item);
+  }
+  save();
+}
+void Backend::releaseOutput() {
+  dismissIdentify();
+  setPreviewEnabled(false);
+  endProjection();
 }
 void Backend::prepareForCast(int index) {
   if (index >= 0 && index < count())
@@ -1167,6 +1205,7 @@ bool Backend::loadPlaylist(const QString &path, bool discard) {
   if (m_media || m_testing)
     stop();
   m_prep.cancelAll();
+  m_resumePrep.clear();
   m_queue.load(items);
   m_current = m_cue = count() ? 0 : -1;
   m_playlistFile = m3u ? QString() : QFileInfo(path).absoluteFilePath();

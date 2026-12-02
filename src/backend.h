@@ -170,6 +170,9 @@ public:
   }
   Q_INVOKABLE QString clock(double seconds) const;
   void setPlaceholder(const QUrl &url);
+  // The window has closed while Chromecast copies are still being made: the
+  // audience output closes as on quit, and preparation carries on windowless.
+  void releaseOutput();
 signals:
   void changed();
   void playlistChanged();
@@ -193,8 +196,12 @@ private:
   void resetCuePreview();
   void invalidatePreview();
   void openPicker(const QString &action);
+  // Re-queues preparations saved by an earlier session once each item's probe
+  // says whether it still needs a copy.
+  void resumePreparation();
   CastOutput m_cast;
   CastPrep m_prep;
+  QStringList m_resumePrep, m_savedPrep;
   QString m_outputMode = "local", m_receiver, m_remoteState, m_remoteId;
   int m_remoteSequence = 0;
   QVariantList m_receivers;

@@ -2,6 +2,9 @@
 #include "mpris.h"
 #include "theme.h"
 #include "translator.h"
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
@@ -68,7 +71,25 @@ int main(int argc, char **argv) {
           << "\n";
     return ok ? 0 : 1;
   }
+  // A Beam that is still finishing Chromecast copies without a window answers a
+  // plain relaunch by showing its window again, so its work is not duplicated
+  // or its partial files removed. Launches with files or a custom session still
+  // start their own instance.
+  if (app.arguments().size() == 1 &&
+      qEnvironmentVariableIsEmpty("BEAM_STATE_FILE") &&
+      qEnvironmentVariableIsEmpty("BEAM_CAPTURE")) {
+    auto bus = QDBusConnection::sessionBus();
+    const QString service = "org.mpris.MediaPlayer2.beam";
+    if (bus.isConnected() && bus.interface() &&
+        bus.interface()->isServiceRegistered(service)) {
+      const auto raise = QDBusMessage::createMethodCall(
+          service, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2", "Raise");
+      if (bus.call(raise, QDBus::Block, 2000).type() == QDBusMessage::ReplyMessage)
+        return 0;
+    }
+  }
   QQuickStyle::setStyle("Material");
+  CastPrep::keepApplicationAlive(true);
   Translator translator(qEnvironmentVariable("BEAM_LANGUAGE_FILE"));
   app.installTranslator(&translator);
   Theme theme(qEnvironmentVariable("BEAM_THEME_DIRECTORY"));
@@ -89,6 +110,10 @@ int main(int argc, char **argv) {
   engine.load(QUrl("qrc:/Main.qml"));
   if (engine.rootObjects().isEmpty())
     return 1;
+  // Closing the window ends projection at once; queued Chromecast copies keep
+  // the process alive until they are written, then Beam exits by itself.
+  QObject::connect(&app, &QGuiApplication::lastWindowClosed, &backend,
+                   &Backend::releaseOutput);
   // A session restored in wireless mode looks for receivers right away, so the
   // operator does not have to press Search before the first connection.
   if (!backend.localOutput())

@@ -1,5 +1,6 @@
 #include "castprep.h"
 #include <QCryptographicHash>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -25,12 +26,39 @@ CastPrep::CastPrep(QObject *parent) : QObject(parent) {
             if (error == QProcess::FailedToStart)
               finish(-2);
           });
-  // Interrupted conversions never become usable copies.
+  // Interrupted conversions never become usable copies. A partial file whose
+  // Beam is still running (finishing its queue without a window) is left alone.
   QDir dir(cacheDirectory());
-  for (const auto &part : dir.entryList({"*.part"}, QDir::Files))
+  for (const auto &part : dir.entryList({"*.part"}, QDir::Files)) {
+    bool numeric = false;
+    const qint64 pid = part.section('.', -2, -2).toLongLong(&numeric);
+    if (numeric && pid != QCoreApplication::applicationPid() &&
+        QFileInfo::exists("/proc/" + QString::number(pid)))
+      continue;
     dir.remove(part);
+  }
+}
+bool CastPrep::s_keepAlive = false;
+void CastPrep::keepApplicationAlive(bool on) { s_keepAlive = on; }
+QString CastPrep::partPath(const Job &job) {
+  return job.output + "." + QString::number(QCoreApplication::applicationPid()) + ".part";
+}
+void CastPrep::holdWhileBusy() {
+  if (s_keepAlive && busy() && !m_keepAlive)
+    m_keepAlive = std::make_unique<QEventLoopLocker>();
+  else if (!busy())
+    m_keepAlive.reset(); // The last release lets a windowless Beam quit.
+}
+QStringList CastPrep::pending() const {
+  QStringList ids;
+  if (!m_job.id.isEmpty())
+    ids << m_job.id;
+  for (const auto &job : m_jobs)
+    ids << job.id;
+  return ids;
 }
 CastPrep::~CastPrep() {
+  m_keepAlive.reset();
   disconnect(&m_ffmpeg, nullptr, this, nullptr);
   m_jobs.clear();
   if (m_ffmpeg.state() != QProcess::NotRunning) {
@@ -38,7 +66,7 @@ CastPrep::~CastPrep() {
     m_ffmpeg.waitForFinished(2000);
   }
   if (!m_job.id.isEmpty())
-    QFile::remove(m_job.output + ".part");
+    QFile::remove(partPath(m_job));
 }
 QString CastPrep::cacheDirectory() {
   const QString custom = qEnvironmentVariable("BEAM_CAST_CACHE");
@@ -93,6 +121,7 @@ void CastPrep::enqueue(const QueueItem &item) {
   m_jobs.enqueue(job);
   emit updated();
   startNext();
+  holdWhileBusy();
 }
 void CastPrep::cancel(const QString &id) {
   m_failed.remove(id);
@@ -103,12 +132,14 @@ void CastPrep::cancel(const QString &id) {
     m_cancelling = true;
     m_ffmpeg.kill(); // finish() removes the partial file and moves on.
   }
+  holdWhileBusy();
   emit updated();
 }
 void CastPrep::cancelAll() {
   m_jobs.clear();
   if (!m_job.id.isEmpty())
     cancel(m_job.id);
+  holdWhileBusy();
   emit updated();
 }
 QStringList CastPrep::arguments(const Job &job) const {
@@ -137,7 +168,7 @@ QStringList CastPrep::arguments(const Job &job) const {
     else
       a << "-c:a" << "aac" << "-b:a" << "192k" << "-ac" << "2";
   }
-  a << "-movflags" << "+faststart" << "-f" << "mp4" << job.output + ".part";
+  a << "-movflags" << "+faststart" << "-f" << "mp4" << partPath(job);
   return a;
 }
 void CastPrep::startNext() {
@@ -176,7 +207,7 @@ void CastPrep::read() {
 void CastPrep::finish(int code) {
   if (m_job.id.isEmpty())
     return;
-  const QString part = m_job.output + ".part";
+  const QString part = partPath(m_job);
   if (code == 0 && !m_cancelling && QFileInfo(part).size() > 0 &&
       (QFile::remove(m_job.output) || !QFile::exists(m_job.output)) &&
       QFile::rename(part, m_job.output)) {
@@ -208,4 +239,5 @@ void CastPrep::finish(int code) {
   m_cancelling = false;
   emit updated();
   startNext();
+  holdWhileBusy();
 }

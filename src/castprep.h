@@ -2,8 +2,10 @@
 #include "queue.h"
 #include <QHash>
 #include <QObject>
+#include <QEventLoopLocker>
 #include <QProcess>
 #include <QQueue>
+#include <memory>
 
 // Prepares Chromecast-ready MP4 copies ahead of a screening, one at a time,
 // so nothing is transcoded while the audience watches. Compatible streams are
@@ -25,6 +27,11 @@ public:
   QString state(const QString &id) const;
   double progress(const QString &id) const;
   bool busy() const { return !m_job.id.isEmpty() || !m_jobs.isEmpty(); }
+  // Ids still to prepare, the running one first; saved so work resumes later.
+  QStringList pending() const;
+  // The app keeps running, windowless, until queued copies are finished.
+  // Off by default so tests and command-line tools are unaffected.
+  static void keepApplicationAlive(bool on);
 signals:
   void updated();
   void failed(const QString &title, const QString &message);
@@ -37,6 +44,9 @@ private:
          hardware = false;
   };
   QStringList arguments(const Job &job) const;
+  // The partial file carries this process's id so another Beam never deletes it.
+  static QString partPath(const Job &job);
+  void holdWhileBusy();
   void startNext();
   void finish(int code);
   void read();
@@ -47,4 +57,6 @@ private:
   QByteArray m_buffer, m_errors;
   QHash<QString, QString> m_failed;
   bool m_cancelling = false;
+  std::unique_ptr<QEventLoopLocker> m_keepAlive;
+  static bool s_keepAlive;
 };

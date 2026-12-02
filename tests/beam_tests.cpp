@@ -349,6 +349,53 @@ private slots:
     b.setOutputMode("local");
     QCOMPARE(b.outputMode(), QString("local"));
   }
+  void preparationResumesAfterRestart() {
+    const QByteArray cache = qgetenv("BEAM_CAST_CACHE"),
+                     encoder = qgetenv("BEAM_CAST_ENCODER");
+    const auto restore = qScopeGuard([=] {
+      for (const auto &[name, value] :
+           {std::pair{"BEAM_CAST_CACHE", cache}, {"BEAM_CAST_ENCODER", encoder}}) {
+        if (value.isNull()) qunsetenv(name);
+        else qputenv(name, value);
+      }
+    });
+    const QString cacheDir = dir.filePath("resume-cache");
+    qputenv("BEAM_CAST_CACHE", cacheDir.toUtf8());
+    qputenv("BEAM_CAST_ENCODER", "software");
+    // Partial files: one from a process that is gone, one in the old unowned
+    // form, and one owned by a process that is still running (pid 1).
+    QVERIFY(QDir().mkpath(cacheDir));
+    for (const auto &name : {"gone.mp4.999999999.part", "old.mp4.part", "live.mp4.1.part"}) {
+      QFile f(cacheDir + "/" + name);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+    }
+    const QString state = dir.filePath("resume.json");
+    const auto status = [](const Backend &b) {
+      return b.playlist().value(0).toMap()["castStatus"].toString();
+    };
+    QString id;
+    {
+      Backend b(state, true);
+      QVERIFY(!QFile::exists(cacheDir + "/gone.mp4.999999999.part"));
+      QVERIFY(!QFile::exists(cacheDir + "/old.mp4.part"));
+      QVERIFY(QFile::exists(cacheDir + "/live.mp4.1.part"));
+      b.addFiles({QUrl::fromLocalFile(video)});
+      QTRY_COMPARE_WITH_TIMEOUT(status(b), QString("needed"), 5000);
+      id = b.playlist().value(0).toMap()["id"].toString();
+      b.prepareForCast(0);
+      QVERIFY(QStringList({"queued", "preparing"}).contains(status(b)));
+    } // Closed mid-conversion: the copy is unfinished.
+    QFile saved(state);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const auto ids = QJsonDocument::fromJson(saved.readAll()).object()["castPrepIds"].toArray();
+    QCOMPARE(ids.size(), 1);
+    QCOMPARE(ids[0].toString(), id);
+    Backend reopened(state, true);
+    QTRY_VERIFY_WITH_TIMEOUT(status(reopened) != "unknown", 5000);
+    QVERIFY2(QStringList({"queued", "preparing", "ready"}).contains(status(reopened)),
+             qPrintable(status(reopened)));
+    QTRY_COMPARE_WITH_TIMEOUT(status(reopened), QString("ready"), 20000);
+  }
   void wirelessQmlControls() {
     Backend b(dir.filePath("wireless-ui.json"), true);
     Theme theme(dir.path());

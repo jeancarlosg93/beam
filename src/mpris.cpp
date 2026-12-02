@@ -5,7 +5,9 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QTimer>
+#include <QWindow>
 
 Mpris::Mpris(Backend *b, const QString &service, QObject *parent) : QObject(parent), backend(b) {
     new MprisRoot(this);
@@ -44,7 +46,16 @@ void Mpris::publish() {
     message << QString("org.mpris.MediaPlayer2.Player") << changed << QStringList{};
     QDBusConnection::sessionBus().send(message);
 }
-void MprisRoot::Quit() { QTimer::singleShot(0, qApp, &QCoreApplication::quit); }
+// Quit behaves like closing the window, so unfinished Chromecast copies are
+// completed first; asked again with no window showing, it quits outright.
+void MprisRoot::Quit() {
+    QTimer::singleShot(0, qApp, [] {
+        bool closed = false;
+        for (auto *window : QGuiApplication::topLevelWindows())
+            if (window->isVisible()) { window->close(); closed = true; }
+        if (!closed) QCoreApplication::quit();
+    });
+}
 QDBusObjectPath MprisPlayer::trackId() const {
     if (b->current()<0) return QDBusObjectPath("/org/mpris/MediaPlayer2/TrackList/NoTrack");
     const auto hash = QCryptographicHash::hash(b->mediaId(b->current()).toUtf8(),QCryptographicHash::Sha256).toHex();
