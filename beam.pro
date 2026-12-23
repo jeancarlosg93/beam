@@ -11,3 +11,9 @@ SOURCES += src/queue.cpp
 
 HEADERS += src/outputdriver.h src/castoutput.h src/castprep.h
 SOURCES += src/castoutput.cpp src/castprep.cpp
+
+# The controller's monitors play through libmpv, shipped with mpv itself.
+CONFIG += link_pkgconfig
+PKGCONFIG += mpv
+HEADERS += src/mpvview.h
+SOURCES += src/mpvview.cpp

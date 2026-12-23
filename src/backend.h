@@ -48,11 +48,9 @@ class Backend : public QObject {
                  changed)
   Q_PROPERTY(bool previewEnabled READ previewEnabled WRITE setPreviewEnabled
                  NOTIFY changed)
-  Q_PROPERTY(
-      QString previewMode READ previewMode WRITE setPreviewMode NOTIFY changed)
-  Q_PROPERTY(QString livePreview READ livePreview NOTIFY previewChanged)
+  // What the audience player was last told to show, for the Output monitor.
+  Q_PROPERTY(QVariantMap liveView READ liveView NOTIFY previewChanged)
   Q_PROPERTY(QString cuePreview READ cuePreview NOTIFY previewChanged)
-  Q_PROPERTY(QString previewMessage READ previewMessage NOTIFY previewChanged)
   Q_PROPERTY(QString outputState READ outputState NOTIFY changed)
   Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY changed)
   Q_PROPERTY(
@@ -114,10 +112,8 @@ public:
   bool blackout() const { return m_blackout; }
   bool blackoutAudio() const { return m_blackoutAudio; }
   bool previewEnabled() const { return m_previewEnabled; }
-  QString previewMode() const { return m_previewMode; }
-  QString livePreview() const { return m_livePreview; }
+  QVariantMap liveView() const;
   QString cuePreview() const { return m_cuePreview; }
-  QString previewMessage() const { return m_previewMessage; }
   QString outputState() const;
   QVariantList audioDevices() const { return m_audioDevices; }
   QString audioDevice() const { return m_audioDevice; }
@@ -132,7 +128,6 @@ public:
   void setBlackout(bool value);
   void setBlackoutAudio(bool value);
   void setPreviewEnabled(bool value);
-  void setPreviewMode(const QString &value);
   void setAudioDevice(const QString &value);
   void setAudioDevices(const QVariantList &devices);
   void updateScreens(const QStringList &names, const QStringList &labels);
@@ -191,10 +186,9 @@ private:
   void fail(const QString &message);
   void applyItem();
   void applyAudio();
-  void capturePreview();
   void captureCue();
   void resetCuePreview();
-  void invalidatePreview();
+  void updateLiveView();
   void openPicker(const QString &action);
   // Re-queues preparations saved by an earlier session once each item's probe
   // says whether it still needs a copy.
@@ -218,18 +212,16 @@ private:
        m_pickerPending = false;
   bool m_blackout = false, m_blackoutAudio = true, m_previewEnabled = false,
        m_testing = false;
-  QString m_pendingId, m_audioDevice = "auto", m_livePreview, m_cuePreview,
-                       m_previewMessage;
-  QString m_capturePath, m_cuePath, m_cueToken, m_deviceWarning;
-  QString m_previewMode = "low";
+  QString m_pendingId, m_audioDevice = "auto", m_cuePreview;
+  QString m_cuePath, m_cueToken, m_deviceWarning;
   int m_retries = 0, m_requestId = 0, m_captureSequence = 0,
-      m_previewGeneration = 0;
+      m_liveSerial = 0;
   QHash<int, QString> m_requests;
   QVariantList m_audioDevices;
   QList<QProcess *> m_identify;
   QProcess m_process, m_deviceProcess, m_cueProcess;
   QLocalSocket m_socket;
-  QTimer m_connectTimer, m_previewTimer, m_cueTimer, m_identifyTimer;
+  QTimer m_connectTimer, m_cueTimer, m_identifyTimer;
   QTemporaryDir m_runtime;
   QByteArray m_buffer, m_log;
 };

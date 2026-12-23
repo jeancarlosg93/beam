@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Beam 1.0
 // One monitor: a section label with its own tools, then a black 16:9 well that
-// shows a sampled frame or, without one, a slate that says one thing at a time.
+// plays the picture in real time or, without one, a slate that says one thing at a time.
 // The slate crossfades when its message changes; Blackout closes an iris over
 // the picture. Media wells stay black/white in every theme for screen confidence.
 ColumnLayout {
@@ -11,7 +12,10 @@ ColumnLayout {
     property string detail
     property bool live: false
     property bool blackout: false
+    // A still for standby; `view` is the moving picture.
     property string source
+    property alias view: view
+    readonly property bool hasPicture: view.hasFrame || (frame.status === Image.Ready && source.length > 0)
     property string slateTitle
     property string slateDetail
     property string badge
@@ -77,10 +81,17 @@ ColumnLayout {
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 180 * monitor.motion } }
             }
+            MpvView { id: view; anchors.fill: parent }
             Column {
                 id: slate
                 anchors.centerIn: parent; width: parent.width - 32; spacing: 4
-                visible: frame.status !== Image.Ready || monitor.source.length === 0
+                // Waits a moment when a picture is on its way, so changing items
+                // cuts straight from one to the next instead of flashing text.
+                property bool waited: true
+                readonly property bool loading: view.source.length > 0 && !view.failed && !view.hasFrame
+                onLoadingChanged: { waited = !loading; if (loading) patience.restart(); else patience.stop() }
+                Timer { id: patience; interval: 400; onTriggered: slate.waited = true }
+                visible: !monitor.hasPicture && waited
                 Label {
                     id: slateTitle
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight

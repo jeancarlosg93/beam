@@ -51,6 +51,7 @@ ApplicationWindow {
             ghostFly.to = Qt.rect(b.x, b.y, target.width, target.height)
             ghostFly.restart()
         }
+        cue.rolling = false
         backend.play(index)
     }
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: help.open() }
@@ -199,27 +200,39 @@ ApplicationWindow {
                     wellHeight: stage.wellHeight
                     label: qsTr("Cue")
                     detail: backend.cueIndex >= 0 ? qsTr("Private · starts %1").arg(backend.clock(backend.cueItem.start || 0)) : qsTr("Private")
-                    source: backend.cuePreview
-                    badge: backend.cueIndex >= 0 ? String(backend.cueIndex + 1) : ""
+                    property bool rolling: false
+                    readonly property bool canRoll: backend.previewEnabled && backend.cueItem.duration > .1 && !backend.cueItem.missing
+                    readonly property string itemId: backend.cueItem.id || ""
+                    onItemIdChanged: rolling = false
+                    onCanRollChanged: if (!canRoll) rolling = false
+                    view.source: backend.previewEnabled && backend.cueIndex >= 0 && !backend.cueItem.missing ? backend.cueItem.path : ""
+                    view.start: backend.cueItem.start || 0
+                    view.subtitle: backend.cueItem.subtitle || "no"
+                    view.aspect: backend.cueItem.aspect || "preserve"
+                    view.playing: rolling
+                    Connections { target: cue.view; function onEnded() { cue.rolling = false } }
+                    badge: backend.cueIndex < 0 ? "" : rolling ? (backend.cueIndex + 1) + " · " + backend.clock(view.time) : String(backend.cueIndex + 1)
                     slateTitle: win.titleAt(backend.cueIndex)
                     slateDetail: backend.cueIndex < 0 ? qsTr("Select a playlist row to prepare it privately.")
                                : backend.cueItem.missing ? qsTr("File missing · Relink in settings")
-                               : backend.previewEnabled ? qsTr("Cue frame unavailable / loading")
-                               : backend.localOutput ? qsTr("Turn on Preview to see frames.") : ""
+                               : backend.previewEnabled ? (view.failed ? qsTr("Preview unavailable for this file") : qsTr("Loading preview…"))
+                               : backend.localOutput ? qsTr("Turn on Preview to see it here.") : ""
                     tools: [
                         BeamButton {
                             visible: backend.localOutput; text: qsTr("Preview"); checkable: true; checked: backend.previewEnabled
                             implicitHeight: 26; font.pixelSize: win.small
-                            Accessible.name: qsTr("Show sampled frames")
+                            Accessible.name: qsTr("Show live video in both monitors")
                             onClicked: backend.previewEnabled = !backend.previewEnabled
                         },
-                        BeamComboBox {
-                            objectName: "previewMode"; visible: backend.localOutput && backend.previewEnabled; quiet: true
-                            implicitWidth: Math.min(150, Math.max(96, stage.column * .42)); implicitHeight: 26; font.pixelSize: win.small
-                            model: [qsTr("Low · 1–2 fps"), qsTr("Smooth · up to 12 fps")]
-                            currentIndex: backend.previewMode === "smooth" ? 1 : 0
-                            Accessible.name: qsTr("Output preview refresh rate")
-                            onActivated: backend.previewMode = currentIndex === 1 ? "smooth" : "low"
+                        IconButton {
+                            objectName: "rollCue"; visible: backend.localOutput && backend.previewEnabled; size: 26
+                            symbol: cue.rolling ? "pause" : "play"; enabled: cue.canRoll
+                            label: cue.rolling ? qsTr("Pause private playback") : qsTr("Play privately, without sound")
+                            onClicked: {
+                                // Rolling again after the end starts over from the cue point.
+                                if (!cue.rolling && cue.view.time >= backend.cueItem.duration - .2) cue.view.restart()
+                                cue.rolling = !cue.rolling
+                            }
                         }
                     ]
                     RowLayout {
@@ -290,14 +303,22 @@ ApplicationWindow {
                     blackout: backend.blackout
                     source: !backend.projecting || backend.blackout ? ""
                           : !backend.mediaActive && !backend.testing ? (backend.placeholder.length ? "file://"+backend.placeholder : "")
-                          : backend.livePreview
+                          : ""
+                    view.source: backend.previewEnabled ? backend.liveView.path : ""
+                    view.serial: backend.liveView.serial
+                    view.start: backend.liveView.start
+                    view.subtitle: backend.liveView.subtitle
+                    view.aspect: backend.liveView.aspect
+                    view.playing: backend.playing
+                    view.speed: backend.speed
+                    view.position: backend.mediaActive && backend.duration > 0 ? backend.position : -1
                     badge: backend.projecting && !backend.blackout ? backend.outputState : ""
                     progress: backend.mediaActive && backend.duration > 0 ? backend.position / backend.duration : -1
                     slateTitle: backend.blackout ? "" : backend.mediaActive ? win.titleAt(backend.current) : backend.outputState
                     slateDetail: !backend.projecting
                                  ? (backend.localOutput ? qsTr("Start projection to open the output.")
                                     : qsTr("Same local network required. Preparing a cue stays private; switching videos may take a moment."))
-                               : backend.mediaActive ? (backend.previewMessage.length && !backend.livePreview.length ? backend.previewMessage : "")
+                               : backend.mediaActive ? (!backend.localOutput ? "" : !backend.previewEnabled ? qsTr("Turn on Preview to see it here.") : view.failed ? qsTr("Preview unavailable for this file") : qsTr("Loading preview…"))
                                : backend.localOutput ? (backend.placeholder.length ? backend.placeholder.split("/").pop() : qsTr("Black screen")) : ""
                     tools: [
                         BeamButton {

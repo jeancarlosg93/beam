@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "mpris.h"
+#include "mpvview.h"
 #include "theme.h"
 #include "translator.h"
 #include <QFile>
@@ -17,6 +18,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <QScopeGuard>
+#include <functional>
 class BeamTests : public QObject {
   Q_OBJECT
   QTemporaryDir dir;
@@ -402,6 +404,7 @@ private slots:
     Translator translator(dir.filePath("nonexistent"));
     b.setOutputMode("chromecast");
     b.addFiles({QUrl::fromLocalFile(video), QUrl::fromLocalFile(video)});
+    qmlRegisterType<MpvView>("Beam", 1, 0, "MpvView");
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("backend", &b);
     engine.rootContext()->setContextProperty("theme", &theme);
@@ -822,30 +825,124 @@ private slots:
     b.setAudioDevice("missing");
     QCOMPARE(b.audioDevice(), QString("auto"));
   }
-  void previewModesPersist() {
-    const QString state = dir.filePath("preview-mode.json");
-    Backend b(state, true);
-    QCOMPARE(b.previewMode(), QString("low"));
-    QCOMPARE(b.m_previewTimer.interval(), 700);
-    b.setPreviewMode("smooth");
-    QCOMPARE(b.m_previewTimer.interval(), 84);
-    QVERIFY(!b.m_previewTimer.isActive());
-    Backend restored(state, true);
-    QCOMPARE(restored.previewMode(), QString("smooth"));
-    QCOMPARE(restored.m_previewTimer.interval(), 84);
-    QVERIFY(!restored.previewEnabled());
-    QVERIFY(!restored.projecting());
-    b.setPreviewMode("invalid");
-    QCOMPARE(b.previewMode(), QString("smooth"));
-    b.setPreviewMode("low");
-    QCOMPARE(b.m_previewTimer.interval(), 700);
-    Backend low(state, true);
-    QCOMPARE(low.previewMode(), QString("low"));
+  // Every still format has a single frame; the cue must show it (it used to be
+  // skipped by a needless seek to zero).
+  void stillImagesHaveCuePreviews() {
+    QImage photo(1200, 675, QImage::Format_RGB32);
+    photo.fill(QColor("#c02040"));
+    Backend b(dir.filePath("stills.json"), true);
+    b.setPreviewEnabled(true);
+    for (const QString name : {"photo.jpeg", "photo.png"}) {
+      const QString path = dir.filePath(name);
+      QVERIFY(photo.save(path));
+      b.addFiles({QUrl::fromLocalFile(path)});
+      b.cue(b.count() - 1);
+      QTRY_VERIFY_WITH_TIMEOUT(!b.cuePreview().isEmpty(), 6000);
+      const QImage shown(QUrl(b.cuePreview()).toLocalFile());
+      QVERIFY(qAbs(shown.pixelColor(shown.rect().center()).red() - 0xc0) < 12);
+    }
+  }
+  // The controller's monitors play for real: stills appear, video runs at its
+  // own frame rate, and once a picture is up it never blinks away.
+  void realTimeMonitors() {
+    QQuickWindow window;
+    window.resize(640, 360);
+    MpvView view(window.contentItem());
+    view.setSize(QSizeF(640, 360));
+    window.show();
+    const QString photo = dir.filePath("photo.jpeg");
+    view.setSource(photo);
+    QTRY_VERIFY_WITH_TIMEOUT(view.hasFrame(), 6000);
+    QVERIFY(qAbs(view.image().pixelColor(320, 180).red() - 0xc0) < 12);
+    QTest::qWait(100);
+    QVERIFY(qAbs(window.grabWindow().pixelColor(320, 180).red() - 0xc0) < 12);
+
+    // Opaque in memory too, or the desktop shines through on a real GPU.
+    const QImage still = view.image();
+    QCOMPARE(qAlpha(reinterpret_cast<const QRgb *>(still.constScanLine(180))[320]),
+             255);
+    // Changing items cuts directly from the photo to the video.
+    QSignalSpy blinks(&view, &MpvView::hasFrameChanged);
+    view.setSource(multi);
+    QTRY_VERIFY(!view.current());
+    QTRY_VERIFY_WITH_TIMEOUT(view.current(), 6000);
+    QCOMPARE(blinks.count(), 0);
+    const int first = view.framesShown();
+    view.setPlaying(true);
+    QTest::qWait(2000);
+    const double rate = (view.framesShown() - first) / 2.;
+    qInfo() << "monitor frames per second" << rate;
+    QVERIFY(rate > 24 * .8);
+    QCOMPARE(blinks.count(), 0);
+    // Scrubbing keeps the previous picture up until the new one is decoded.
+    view.setPlaying(false);
+    for (double t = 0; t < 4; t += .1) {
+      view.setStart(t);
+      QTest::qWait(5);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(qAbs(view.time() - view.start()) < .15, 3000);
+    QCOMPARE(blinks.count(), 0);
+    // Reaching the end holds the last frame.
+    QSignalSpy ended(&view, &MpvView::ended);
+    view.setPlaying(true);
+    QTRY_VERIFY_WITH_TIMEOUT(ended.count() > 0, 5000);
+    QVERIFY(view.hasFrame());
+    view.setSource(dir.filePath("does-not-exist.mp4"));
+    QTRY_VERIFY_WITH_TIMEOUT(view.failed() && !view.hasFrame(), 3000);
+    view.setSource(photo);
+    QTRY_VERIFY_WITH_TIMEOUT(view.hasFrame() && !view.failed(), 3000);
+    view.setSource({});
+    QTRY_VERIFY(!view.hasFrame());
+  }
+  // The Output monitor stays on the audience player's clock.
+  void outputMonitorFollowsAudience() {
+    Backend b(dir.filePath("follow.json"), true);
+    b.addFiles({QUrl::fromLocalFile(multi), QUrl::fromLocalFile(video)});
+    MpvView view;
+    view.setSize(QSizeF(640, 360));
+    auto live = [&] {
+      const auto v = b.liveView();
+      view.setSource(v["path"].toString());
+      view.setSerial(v["serial"].toInt());
+      view.setStart(v["start"].toDouble());
+    };
+    connect(&b, &Backend::previewChanged, &view, live);
+    connect(&b, &Backend::changed, &view, [&] {
+      view.setPlaying(b.playing());
+      view.setSpeed(b.speed());
+      view.setPosition(b.mediaActive() && b.duration() > 0 ? b.position() : -1);
+    });
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(view.hasFrame() && b.position() > .5, 6000);
+    QCOMPARE(b.liveView()["path"].toString(), multi);
+    QTest::qWait(800);
+    QVERIFY2(qAbs(view.time() - b.position()) < .12,
+             qPrintable(QString("%1 vs %2").arg(view.time()).arg(b.position())));
+    b.seek(4);
+    QTRY_VERIFY_WITH_TIMEOUT(b.position() > 3.9, 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(qAbs(view.time() - b.position()) < .12, 1500);
+    b.pause();
+    QTRY_VERIFY(!b.playing());
+    QTRY_VERIFY_WITH_TIMEOUT(qAbs(view.time() - b.position()) < .05, 1500);
+    QVERIFY(view.seeks() < 6);
+    // Blackout leaves the monitor's player running underneath.
+    const int serial = b.liveView()["serial"].toInt();
+    b.setBlackout(true);
+    b.setBlackout(false);
+    QCOMPARE(b.liveView()["serial"].toInt(), serial);
+    b.play(1);
+    QCOMPARE(b.liveView()["path"].toString(), video);
+    QTRY_VERIFY(!view.current());
+    QTRY_VERIFY_WITH_TIMEOUT(view.source() == video && view.current(), 3000);
+    b.stop();
+    QVERIFY(b.liveView()["path"].toString().isEmpty());
+    QTRY_VERIFY(!view.hasFrame());
+    // The audience display may not sleep between items either.
+    QCOMPARE(property(b, "stop-screensaver").toString(), QString("always"));
   }
   void previewsAndDisplayRecovery() {
     Backend b(dir.filePath("preview.json"), true);
     b.addFiles({QUrl::fromLocalFile(multi)});
-    QVERIFY(!b.m_previewTimer.isActive());
     b.setPreviewEnabled(true);
     QTRY_VERIFY_WITH_TIMEOUT(!b.cuePreview().isEmpty(), 6000);
     const QString originalPreview = b.cuePreview();
@@ -861,27 +958,8 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(!b.cuePreview().isEmpty(), 6000);
     b.play(0, true);
     QTRY_VERIFY_WITH_TIMEOUT(b.duration() > 5, 6000);
-    QTest::qWait(1000);
-    QVERIFY(!b.livePreview().isEmpty() ||
-            b.previewMessage() == b.tr("Output frame unavailable"));
-    b.setPreviewMode("smooth");
-    const int lowCaptures = b.m_captureSequence;
-    QTRY_VERIFY_WITH_TIMEOUT(b.m_captureSequence >= lowCaptures + 4, 2000);
-    QVERIFY(!b.playing());
-    const QString pending = b.m_capturePath;
-    b.m_capturePath = "capture-in-progress";
-    const int beforeBlocked = b.m_captureSequence;
-    b.capturePreview();
-    b.capturePreview();
-    QCOMPARE(b.m_captureSequence, beforeBlocked);
-    b.m_capturePath = pending;
     b.setPreviewEnabled(false);
-    const int captures = b.m_captureSequence;
-    QTest::qWait(850);
-    QCOMPARE(b.m_captureSequence, captures);
-    QVERIFY(!b.m_previewTimer.isActive());
     QCOMPARE(b.m_cueProcess.state(), QProcess::NotRunning);
-    QVERIFY(b.livePreview().isEmpty());
     QVERIFY(b.cuePreview().isEmpty());
     b.updateScreens({"DEMO-1", "DEMO-2"}, {"Demo one", "Demo two"});
     b.endProjection();
@@ -956,6 +1034,7 @@ private slots:
     Theme theme(dir.path());
     Translator translator(dir.filePath("nonexistent"));
     b.addFiles({QUrl::fromLocalFile(video), QUrl::fromLocalFile(video)});
+    qmlRegisterType<MpvView>("Beam", 1, 0, "MpvView");
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("backend", &b);
     engine.rootContext()->setContextProperty("theme", &theme);
@@ -1012,13 +1091,24 @@ private slots:
     QTest::qWait(200);
     b.setPreviewEnabled(true);
     w->resize(800, 740);
-    auto *previewMode = findItem(w->contentItem(), "previewMode");
-    QVERIFY(previewMode);
-    previewMode->forceActiveFocus();
-    QTest::keyClick(w, Qt::Key_Space);
-    QTest::keyClick(w, Qt::Key_End);
-    QTest::keyClick(w, Qt::Key_Return);
-    QTRY_COMPARE(b.previewMode(), QString("smooth"));
+    auto *roll = findItem(w->contentItem(), "rollCue");
+    QVERIFY(roll);
+    QTRY_VERIFY_WITH_TIMEOUT(roll->isEnabled(), 3000);
+    QList<MpvView *> views;
+    const std::function<void(QQuickItem *)> collect = [&](QQuickItem *item) {
+      if (auto *view = qobject_cast<MpvView *>(item))
+        views << view;
+      for (auto *child : item->childItems())
+        collect(child);
+    };
+    collect(w->contentItem());
+    QCOMPARE(views.size(), 2);
+    auto *cueView = views[0]->source().isEmpty() ? views[1] : views[0];
+    QTRY_VERIFY_WITH_TIMEOUT(cueView->hasFrame(), 3000);
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier,
+                      roll->mapToScene(QPointF(13, 13)).toPoint());
+    QTRY_VERIFY_WITH_TIMEOUT(cueView->time() > .3, 3000);
+    QVERIFY(!b.projecting()); // Private playback never reaches the audience.
     // Unsaved playlists never block quitting: the session already holds them.
     QVERIFY(b.dirty());
     QVERIFY(w->close());

@@ -15,7 +15,7 @@ Selecting or editing a cue never redirects live transport or MPRIS. Queue entrie
 
 ## Preview, blackout and presentation
 
-**Preview** shows the current output state and an independently labeled private cue image. The **Output preview** selector offers **Low** (every 700ms, about 1–2 fps) and **Smooth** (up to 12 fps). Low is the default; your choice is saved. Live frames are sampled from the audience mpv process, including the paused frame; this is a confidence monitor, not frame-accurate synchronization. Smooth uses more resources; only one capture is allowed in flight, so slower hardware reduces refresh rate rather than building a backlog. Captures use JPEG and bounded display decoding. Private frames are decoded once with ffmpeg and no audio. Hiding preview stops its timer and decoder. Capture errors show an unavailable state, never an old frame labeled live.
+**Preview** plays both monitors in real time, at the media's own frame rate. **Cue** shows the prepared photo or video at its start point; its play button rolls the cue privately, without sound, and never touches the audience. **Output** follows the audience player's clock: it plays the same item with the same position, speed, subtitles and aspect, and is pulled back if it drifts. Each monitor is a separate silent libmpv player inside the controller, so previewing does not take frames from the projection. Output is therefore a synchronized copy rather than a capture of the display; check the display itself for cabling or picture-setting problems. The last picture stays up until the next one is decoded; a file that cannot be shown says so. Preview is on at launch; switching it off stops both players.
 
 **Blackout** (`B`) masks the audience picture, including subtitles, while preserving playback position and playing/paused intent. Settings chooses whether audio continues. Master mute/volume changes made during blackout remain in effect afterward. Blackout stays engaged through Stop, EOF, Next and new cues until explicitly cleared; End projection clears it.
 
@@ -43,7 +43,7 @@ bin/install --user
 
 User installation puts the executable in `~/.local/bin/beam` and a launcher entry under `~/.local/share/applications/`. Open **Beam** with the Omarchy launcher. `bin/install` instead builds and installs a versioned Arch package with makepkg and administrator authentication. Re-run the same install command to update.
 
-Build: a C++17 compiler, make, Qt 6 base/declarative, Wayland and SVG packages. Runtime: mpv **0.38+**, ffmpeg (including ffprobe), and xdg-desktop-portal with a file chooser backend. Tests also use dbus-run-session, gdbus (glib2), and Python 3. Setup uses Python 3 and hyprctl. Arch releases use makepkg/fakeroot. No libmpv headers are needed.
+Build: a C++17 compiler, make, Qt 6 base/declarative, Wayland and SVG packages. Runtime: mpv **0.38+**, ffmpeg (including ffprobe), and xdg-desktop-portal with a file chooser backend. Tests also use dbus-run-session, gdbus (glib2), and Python 3. Setup uses Python 3 and hyprctl. Arch releases use makepkg/fakeroot. Building also needs pkg-config and the libmpv headers, which Arch ships in the mpv package.
 
 `beam check show.beam --json` checks a playlist without opening a window and returns 0 when all local media are readable. `beam convert show.m3u8 show.beam --json` converts playlists without a display (use a `.m3u8` output to export paths). Both return structured JSON and errors on stderr; conversion preserves missing entries for later relinking.
 
@@ -59,7 +59,7 @@ For Beam-only no-dimming and keep-awake rules on current Omarchy/Hyprland Lua:
 bin/install --setup-output
 ```
 
-This opt-in action backs up `~/.config/hypr/looknfeel.lua`, preserves unrelated settings, adds only the `^beam-output$` rule, and checks `hyprctl reload` / `configerrors`. Validation failure rolls back. Repeating it is safe. Ordinary installation does not change desktop configuration. The output's idle inhibitor remains active during pause/standby and ends when projection closes. Current rule syntax: [Hyprland window rules](https://wiki.hypr.land/configuring/core/rules/window-rules/).
+This opt-in action backs up `~/.config/hypr/looknfeel.lua`, preserves unrelated settings, adds only the `^beam-output$` rule, and checks `hyprctl reload` / `configerrors`. Validation failure rolls back. Repeating it is safe. Ordinary installation does not change desktop configuration. Projection itself keeps the desktop awake, including during pause and standby, until it is ended; the rule additionally prevents dimming. Current rule syntax: [Hyprland window rules](https://wiki.hypr.land/configuring/core/rules/window-rules/).
 
 The audience process has a private IPC socket, `--no-config`, no controls/OSD or keyboard bindings. Personal mpv scripts cannot affect the clean output. Original media are never modified.
 

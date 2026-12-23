@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "mpris.h"
+#include "mpvview.h"
 #include "theme.h"
 #include "translator.h"
 #include <QDBusConnection>
@@ -95,12 +96,16 @@ int main(int argc, char **argv) {
   Theme theme(qEnvironmentVariable("BEAM_THEME_DIRECTORY"));
   Backend backend(qEnvironmentVariable("BEAM_STATE_FILE"),
                   qEnvironmentVariableIsSet("BEAM_HEADLESS_MPV"));
+  // Both monitors are live from the start; documentation captures opt in.
+  if (qEnvironmentVariableIsEmpty("BEAM_CAPTURE"))
+    backend.setPreviewEnabled(true);
   QList<QUrl> files;
   for (const auto &arg : app.arguments().mid(1))
     files << QUrl::fromLocalFile(QFileInfo(arg).absoluteFilePath());
   if (!files.isEmpty())
     backend.addFiles(files);
   Mpris mpris(&backend);
+  qmlRegisterType<MpvView>("Beam", 1, 0, "MpvView");
   QQmlApplicationEngine engine;
   QObject::connect(&translator, &Translator::changed, &engine,
                    &QQmlEngine::retranslate);
