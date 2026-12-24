@@ -1,6 +1,6 @@
 # Builds the checkout it lies in. bin/release turns it into the released one.
 pkgname=beam
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc='Play videos fullscreen on a second monitor, TV or projector while you cue the next one in private'
 arch=('x86_64' 'aarch64')

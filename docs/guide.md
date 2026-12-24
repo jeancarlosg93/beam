@@ -118,8 +118,8 @@ is reachable. Network loss cannot guarantee the remote picture stops immediately
 
 Automated coverage uses a simulated receiver and real local HTTP range requests.
 A test with a real receiver in October 2026 also verified playback, pause, seek while
-paused, next-cue start position, resume, stop and replay; 0.3.0 itself has only met
-the simulated one. Check picture,
+paused, next-cue start position, resume, stop and replay; versions since 0.3.0 have
+only met the simulated one. Check picture,
 audio and reconnect behavior with the intended receiver before use in a screening.
 
 ## Media controls and shortcuts

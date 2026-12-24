@@ -220,6 +220,15 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-24">
+      <description>
+        <p>
+          Beam speaks 19 more languages and follows the one you pick in Omarchy. The window mirrors for Arabic, and
+          controls keep their words in the smallest window in every language.
+        </p>
+      </description>
+      <url>https://github.com/jeancarlosg93/beam/blob/master/docs/release-0.4.0.md</url>
+    </release>
     <release version="0.3.0" date="2026-12-24">
       <description>
         <p>
