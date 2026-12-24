@@ -1,7 +1,12 @@
 #!/bin/sh
+# Packagers' CXXFLAGS, LDFLAGS and PREFIX are honoured.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 mkdir -p "$ROOT/build"
 cd "$ROOT/build"
-qmake6 "$ROOT/beam.pro"
+before="$(cat Makefile 2>/dev/null || true)"
+qmake6 "$ROOT/beam.pro" PREFIX="${PREFIX:-/usr}" \
+  ${CXXFLAGS:+"QMAKE_CXXFLAGS+=$CXXFLAGS"} ${LDFLAGS:+"QMAKE_LFLAGS+=$LDFLAGS"}
+# Objects do not know about new flags or a new version number.
+[ "$before" = "$(cat Makefile)" ] || make clean >/dev/null
 make -j"$(nproc)"

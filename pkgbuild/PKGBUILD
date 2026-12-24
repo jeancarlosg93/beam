@@ -1,11 +1,14 @@
+# Builds the checkout it lies in. bin/release turns it into the released one.
 pkgname=beam
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
-pkgdesc='A playlist controller for fullscreen mpv projection on Omarchy'
+pkgdesc='Project a playlist fullscreen with mpv while you control it from your desk'
 arch=('x86_64' 'aarch64')
+url='https://github.com/jeancarlosg93/beam'
 license=('MIT')
-depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg' 'mpv' 'xdg-desktop-portal' 'ffmpeg')
-makedepends=('gcc' 'make')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg' 'mpv' 'ffmpeg' 'xdg-desktop-portal' 'hicolor-icon-theme')
+makedepends=('gcc' 'make' 'pkgconf')
+optdepends=('python-pychromecast: play to a Chromecast')
 source=()
 sha256sums=()
 build() {
@@ -14,8 +17,5 @@ build() {
 }
 package() {
   cd "$startdir/.."
-  install -Dm755 build/beam "$pkgdir/usr/bin/beam"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/beam/LICENSE"
-  install -Dm644 pkgbuild/beam.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/beam.svg"
-  install -Dm644 pkgbuild/beam.desktop "$pkgdir/usr/share/applications/beam.desktop"
+  make -C build INSTALL_ROOT="$pkgdir" install
 }

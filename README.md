@@ -2,14 +2,16 @@
 
 | Light theme | Dark theme |
 | --- | --- |
-| ![Beam 0.2 with synthetic screening media in a light theme](docs/screenshots/light.png) | ![Beam 0.2 with synthetic screening media in a dark theme](docs/screenshots/dark.png) |
+| ![Beam with synthetic screening media in a light theme](docs/screenshots/light.png) | ![Beam with synthetic screening media in a dark theme](docs/screenshots/dark.png) |
 
 A compact Qt Quick controller for projecting mpv video fullscreen on a display you choose. Prepare the next cue privately while the audience watches the current video. Beam follows Omarchy's live palette and monospace shell font, with square 28px controls.
 
 1. Add local videos with **Add media**, drag and drop, or `beam file.mp4`.
 2. Choose the output connector and **Start projection**. It opens standby; choose a standby image in Settings if desired.
 3. Click a row to prepare its cue, scrub the private cue position or enter a start time in seconds. **Play cue** switches the audience output. A row's play icon also starts that row explicitly.
-4. **Pause** holds the frame, **Stop** returns to standby, and **End projection** closes the output. EOF returns to standby unless **Auto next** is enabled. Repeat wraps the queue.
+4. **Pause** holds the frame, **Stop** returns to standby, and **End projection** closes the output. EOF returns to standby unless **Auto next** is enabled. Repeat wraps the queue. Next, Previous and Auto next pass over missing files; Auto next also passes over files that turn out to be unplayable, and says so.
+
+Beam runs once per session: starting it again, or opening a file with it, brings the running window forward and adds the file there.
 
 Selecting or editing a cue never redirects live transport or MPRIS. Queue entries have independent IDs, even for duplicate paths; drag a row anywhere to reorder it (the others make room, Escape cancels), or use its move arrows. Rows, monitors, media keys and Chromecast show the title stored in the file, falling back to the file name. Missing files can be relinked in Settings.
 
@@ -29,7 +31,9 @@ Per-item volume is an absolute 0–100 override; **Inherit master volume** is th
 
 **Save** writes a named `.beam` JSON playlist (format `beam-playlist`, version 2) atomically. It stores order, stable IDs, absolute local paths, cue positions, track selections, aspect and item volume. The current playlist is also saved to the session after every change, so quitting never asks: the same videos are there next time. Opening another playlist requires saving or explicitly discarding unsaved edits.
 
-Open/import local `.m3u` or `.m3u8` playlists with UTF-8 paths; relative paths resolve against that playlist's directory. Settings exports relative UTF-8 M3U8. Order and duplicate paths survive exchange. M3U cannot carry Beam IDs, start positions, aspect, tracks or volume, so those settings reset on import. Remote URLs are rejected. Duration probes run one at a time asynchronously; totals distinguish known duration from unknown items.
+Open/import local `.m3u` or `.m3u8` playlists with UTF-8 paths; relative paths resolve against that playlist's directory. Settings exports relative UTF-8 M3U8. Order and duplicate paths survive exchange. M3U cannot carry Beam IDs, start positions, aspect, tracks or volume, so those settings reset on import. Names with colons and `file://` addresses are fine; remote URLs are rejected. Opening or dropping one playlist file opens it as the playlist, and asks first when there are unsaved edits.
+
+Durations, titles and tracks are read a few files at a time in the background and remembered beside the session, so a file is only inspected again when it changes; totals distinguish known duration from unknown items.
 
 ## Install and build
 
@@ -41,13 +45,13 @@ bin/test
 bin/install --user
 ```
 
-User installation puts the executable in `~/.local/bin/beam` and a launcher entry under `~/.local/share/applications/`. Open **Beam** with the Omarchy launcher. `bin/install` instead builds and installs a versioned Arch package with makepkg and administrator authentication. Re-run the same install command to update.
+User installation puts the executable in `~/.local/bin/beam` and the launcher entry, icon, metadata and `.beam` file type under `~/.local/share/`. Open **Beam** with the Omarchy launcher. `bin/install` instead builds and installs a versioned Arch package with makepkg and administrator authentication. Re-run the same install command to update.
 
-Build: a C++17 compiler, make, Qt 6 base/declarative, Wayland and SVG packages. Runtime: mpv **0.38+**, ffmpeg (including ffprobe), and xdg-desktop-portal with a file chooser backend. Tests also use dbus-run-session, gdbus (glib2), and Python 3. Setup uses Python 3 and hyprctl. Arch releases use makepkg/fakeroot. Building also needs pkg-config and the libmpv headers, which Arch ships in the mpv package.
+Build: a C++17 compiler, make, Qt 6 base/declarative, Wayland and SVG packages. Runtime: mpv **0.38+**, ffmpeg (including ffprobe), and xdg-desktop-portal with a file chooser backend. Tests also use dbus-run-session, gdbus (glib2), and Python 3. Setup uses Python 3 and hyprctl. Arch releases use makepkg/fakeroot. Building also needs pkg-config and the libmpv headers, which Arch ships in the mpv package. Packagers can set `CXXFLAGS`, `LDFLAGS` and `PREFIX` for `bin/build` and stage the result with `make -C build INSTALL_ROOT=DIR install`; the version is written in `beam.pro`.
 
-`beam check show.beam --json` checks a playlist without opening a window and returns 0 when all local media are readable. `beam convert show.m3u8 show.beam --json` converts playlists without a display (use a `.m3u8` output to export paths). Both return structured JSON and errors on stderr; conversion preserves missing entries for later relinking.
+`beam --help` lists the command line. `beam check show.beam --json` checks a playlist without opening a window and returns 0 when all local media are readable. `beam convert show.m3u8 show.beam --json` converts playlists without a display (use a `.m3u8` output to export paths). Both return structured JSON and errors on stderr; conversion preserves missing entries for later relinking.
 
-`bin/release` prepares source/package/checksum artifacts locally after build/tests. See [release notes](docs/release-0.2.0.md) and the [implementation and verification record](docs/specs/beam-0.2-status.md). GitHub CI builds and runs the behavioral suite on Arch Linux.
+`bin/release` prepares source/package/checksum artifacts locally from the committed tree, after the tests. See the [release notes](docs/release-0.3.0.md) and the [implementation and verification record](docs/specs/beam-0.2-status.md). GitHub CI builds and runs the behavioral suite on Arch Linux.
 
 ## Display setup
 
@@ -61,17 +65,19 @@ bin/install --setup-output
 
 This opt-in action backs up `~/.config/hypr/looknfeel.lua`, preserves unrelated settings, adds only the `^beam-output$` rule, and checks `hyprctl reload` / `configerrors`. Validation failure rolls back. Repeating it is safe. Ordinary installation does not change desktop configuration. Projection itself keeps the desktop awake, including during pause and standby, until it is ended; the rule additionally prevents dimming. Current rule syntax: [Hyprland window rules](https://wiki.hypr.land/configuring/core/rules/window-rules/).
 
-The audience process has a private IPC socket, `--no-config`, no controls/OSD or keyboard bindings. Personal mpv scripts cannot affect the clean output. Original media are never modified.
+The audience process has a private IPC socket, `--no-config`, no controls/OSD or keyboard bindings. Personal mpv scripts cannot affect the clean output. Original media are never modified. Video is decoded on the GPU where mpv considers that safe; `BEAM_HWDEC=no` (or another mpv `hwdec` value) overrides it for a driver that misbehaves.
+
+If the audience process crashes during a screening, Beam opens it again at the same position, paused or blacked out as it was, and shows what happened. A second crash right after that leaves projection closed. If it stops responding, Beam says so; **End projection** always closes it. The audience process never outlives Beam.
 
 ## System media controls and shortcuts
 
-Beam implements [MPRIS](https://specifications.freedesktop.org/mpris/latest/) under `org.mpris.MediaPlayer2.beam` (additional instances use a PID suffix). Omarchy's normal media keys control the shell's selected player. MPRIS always describes the active item while it exists; private cue inspection never creates another media service. System Next/Previous preserve playing, paused or stopped intent. Row play and Play cue explicitly start playback.
+Beam implements [MPRIS](https://specifications.freedesktop.org/mpris/latest/) under `org.mpris.MediaPlayer2.beam`. Omarchy's normal media keys control the shell's selected player. MPRIS always describes the active item while it exists; private cue inspection never creates another media service. System Next/Previous preserve playing, paused or stopped intent. Row play and Play cue explicitly start playback.
 
 | Key | Action |
 | --- | --- |
 | Space | Play / pause |
 | B | Toggle blackout |
-| S or Escape | Stop to standby; Escape also dismisses display identification |
+| S or Escape | Stop to standby. Escape first closes an open list, dialog or Settings, leaves the start field or cancels a drag; it also dismisses display identification |
 | Left / Right | Seek backward / forward 5 seconds |
 | Ctrl + Left / Right | Play previous / next video |
 | M | Mute / unmute |
@@ -81,9 +87,9 @@ Beam implements [MPRIS](https://specifications.freedesktop.org/mpris/latest/) un
 
 ## State, language and verification
 
-Session data is written atomically to `~/.local/share/beam/session.json`. Existing 0.1 sessions migrate without changing their file order. Omarchy language changes reload live; English and Danish catalogs cover the interface, with English fallback for other languages.
+Session data is written atomically to `~/.local/share/beam/session.json`, shortly after each change and when Beam ends. A session file that turns out damaged is kept beside it as `session.json.damaged-…` before Beam starts a new one. Existing 0.1 sessions migrate without changing their file order. Omarchy language changes reload live; English and Danish catalogs cover the interface, with English fallback for other languages.
 
-`bin/test` uses generated media, a private session bus and headless mpv to verify cue/live separation, identities, persistence/migration, device/track/aspect/volume settings, blackout, preview cleanup, display recovery, MPRIS and actual QML keyboard/mouse reorder. It also verifies safe setup against temporary configurations. Physical multi-monitor placement and speaker routing require hardware checks, detailed in the status record.
+`bin/test` uses generated media, a private session bus and headless mpv to verify cue/live separation, identities, persistence/migration, device/track/aspect/volume settings, blackout, preview cleanup, display recovery, MPRIS and actual QML keyboard/mouse reorder. Each test runs in its own process with its own home and bus, a few at a time; `bin/test NAME…` runs only the named ones. Separate checks cover the finished program (single instance, signals, crashes, nothing left running) and the translations. It also verifies safe setup against temporary configurations. Physical multi-monitor placement and speaker routing require hardware checks, detailed in the status record.
 
 Chromecast tests run offline: a synthetic helper verifies the Qt driver protocol,
 process failures and reconnects; Python tests cover discovery filtering, connection
@@ -107,16 +113,15 @@ editing the next cue stays private. Play/pause, seek, stop, master mute/volume,
 item volume, Auto next and Repeat use the receiver. Output type and receiver UUID
 are saved, but Beam never reconnects or resumes automatically at startup.
 
-Install the optional Python 3.11+ dependency once from the source checkout:
+Chromecast needs PyChromecast 14.x for Python 3.11+; ordinary local projection
+needs no Python package. On Arch, install the optional dependency:
 
 ```sh
-bin/setup-chromecast
-bin/build
+sudo pacman -S python-pychromecast
 ```
 
-The setup script creates `~/.local/share/beam/cast-env` with PyChromecast 14.x;
-ordinary local projection needs no Python package. A system installation of
-PyChromecast 14.x also works. `BEAM_CAST_PYTHON=/absolute/path/to/python` selects
+Elsewhere, `bin/setup-chromecast` from the source checkout creates
+`~/.local/share/beam/cast-env` with it, which Beam prefers when it exists. `BEAM_CAST_PYTHON=/absolute/path/to/python` selects
 another interpreter. The helper is embedded in the Beam executable, so user and
 Arch installations do not need a separate helper file.
 
