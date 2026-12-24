@@ -1,202 +1,454 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-27T23:15:03.626682+00:00",
+  "generatedAt": "2026-12-01T00:00:00Z",
   "title": "Design System: Beam",
   "extensions": {
+    "platform": {
+      "kind": "Qt Quick / QML on Linux (Omarchy)",
+      "units": "QML logical px",
+      "note": "Components are QML; no HTML/CSS replicas are shipped. Component snippets are QML usage."
+    },
+    "liveBindings": {
+      "palette": "~/.local/state/omarchy/current/theme/colors.toml -> theme.colors.* and theme.accent (watched, 80ms debounce)",
+      "mode": "theme.light when colors.toml has mode = \"light\"",
+      "accentForeground": "black or white by WCAG relative luminance of the accent (threshold .179)",
+      "fontSize": "shell.toml base-size, clamped 8..24, fallback 12",
+      "radius": "hyprctl getoption decoration:rounding (polled every 1s), fallback 0; Beam uses min(4, theme.radius)",
+      "animations": "hyprctl getoption animations:enabled, fallback true"
+    },
+    "typeScale": {
+      "heading": "round(base*1.33)",
+      "title": "round(base*1.17)",
+      "body": "base",
+      "label": "max(11, round(base*.92))",
+      "slate": "base+2",
+      "controlHeight": "max(28, round(base*2.33))",
+      "buttonHPadding": "round(base*.83)"
+    },
+    "stateFills": {
+      "rest": 0,
+      "field-rest": 0.04,
+      "hover": 0.08,
+      "focus": 0.08,
+      "selected": 0.18,
+      "pressed": 0.22,
+      "row-hover": 0.06,
+      "accent-selection": 0.16,
+      "moved-row": 0.18,
+      "border": 0.4,
+      "border-hover": 0.25,
+      "border-disabled": 0.16,
+      "rule": 0.12,
+      "drawer-edge": 0.2,
+      "slider-track": 0.16,
+      "slider-fill": 0.8,
+      "disabled-content": 0.4
+    },
     "colorMeta": {
+      "accent-fallback": {
+        "role": "primary",
+        "displayName": "Theme Accent",
+        "canonical": "#FFD60A",
+        "purpose": "One primary action per region, Take disc, cue selection (.16), on-air signal, focus, section labels.",
+        "liveSource": "theme.accent",
+        "tonalRamp": [
+          "#332b02",
+          "#665604",
+          "#998006",
+          "#ccab08",
+          "#ffd60a",
+          "#ffe047",
+          "#ffea84",
+          "#fff5c2"
+        ]
+      },
       "background-fallback": {
         "role": "neutral",
-        "displayName": "Background fallback",
-        "purpose": "Fallback only; runtime value comes from the live Omarchy palette."
+        "displayName": "Theme Background",
+        "canonical": "#0e0e10",
+        "purpose": "Window, popups, drawer, Play-disc glyph.",
+        "liveSource": "theme.colors.background",
+        "tonalRamp": [
+          "#030303",
+          "#060606",
+          "#08080a",
+          "#0b0b0d",
+          "#0e0e10",
+          "#4a4a4c",
+          "#868688",
+          "#c3c3c3"
+        ]
       },
       "foreground-fallback": {
         "role": "neutral",
-        "displayName": "Foreground fallback",
-        "purpose": "Fallback only; runtime value comes from the live Omarchy palette."
+        "displayName": "Theme Foreground",
+        "canonical": "#eeeeef",
+        "purpose": "Text, icons and the base of every alpha state fill, rule and border.",
+        "liveSource": "theme.colors.foreground",
+        "tonalRamp": [
+          "#303030",
+          "#5f5f60",
+          "#8f8f8f",
+          "#bebebf",
+          "#eeeeef",
+          "#f2f2f3",
+          "#f6f6f7",
+          "#fbfbfb"
+        ]
       },
-      "secondary-fallback": {
+      "muted-foreground-fallback": {
         "role": "neutral",
-        "displayName": "Secondary foreground fallback",
-        "purpose": "Fallback only; runtime value comes from the live Omarchy palette."
-      },
-      "selection-fallback": {
-        "role": "neutral",
-        "displayName": "Selection fallback",
-        "purpose": "Fallback only; runtime value comes from the live Omarchy palette."
+        "displayName": "Theme Muted Foreground",
+        "canonical": "#b6b6bf",
+        "purpose": "Secondary text, idle monitor labels, row numbers.",
+        "liveSource": "theme.colors.light_foreground",
+        "tonalRamp": [
+          "#242426",
+          "#49494c",
+          "#6d6d73",
+          "#929299",
+          "#b6b6bf",
+          "#c8c8cf",
+          "#dadadf",
+          "#ededef"
+        ]
       },
       "red-fallback": {
-        "role": "semantic",
-        "displayName": "Error red fallback",
-        "purpose": "Fallback only; runtime value comes from the live Omarchy palette."
+        "role": "secondary",
+        "displayName": "Theme Red",
+        "canonical": "#ef667a",
+        "purpose": "Blackout and errors only.",
+        "liveSource": "theme.colors.red",
+        "tonalRamp": [
+          "#301418",
+          "#602931",
+          "#8f3d49",
+          "#bf5262",
+          "#ef667a",
+          "#f38c9b",
+          "#f7b2bc",
+          "#fbd9de"
+        ]
       },
-      "accent-fallback": {
-        "role": "primary",
-        "displayName": "Accent fallback",
-        "purpose": "Fallback only; runtime value comes from the live Omarchy palette."
+      "media-black": {
+        "role": "neutral",
+        "displayName": "Media Black",
+        "canonical": "#000000",
+        "purpose": "Fixed. Monitor wells, Take ghost, standby thumbnail in every theme.",
+        "tonalRamp": [
+          "#000000",
+          "#000000",
+          "#000000",
+          "#000000",
+          "#000000",
+          "#404040",
+          "#808080",
+          "#bfbfbf"
+        ]
+      },
+      "media-white": {
+        "role": "neutral",
+        "displayName": "Media White",
+        "canonical": "#ffffff",
+        "purpose": "Fixed. Slate text in wells (detail at .72, progress track at .18).",
+        "tonalRamp": [
+          "#333333",
+          "#666666",
+          "#999999",
+          "#cccccc",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff"
+        ]
+      },
+      "media-blackout-red": {
+        "role": "secondary",
+        "displayName": "Media Blackout Red",
+        "canonical": "#ff5c6c",
+        "purpose": "Fixed. BLACKOUT word and blackout slate title inside the always-black well.",
+        "tonalRamp": [
+          "#331216",
+          "#66252b",
+          "#993741",
+          "#cc4a56",
+          "#ff5c6c",
+          "#ff8591",
+          "#ffaeb6",
+          "#ffd6da"
+        ]
+      },
+      "media-badge-scrim": {
+        "role": "neutral",
+        "displayName": "Media Badge Scrim",
+        "canonical": "#000000b8",
+        "purpose": "Fixed black at 72% (Qt #b8000000). Idle well corner badge."
+      },
+      "modal-scrim": {
+        "role": "neutral",
+        "displayName": "Modal Scrim",
+        "canonical": "#00000099",
+        "purpose": "Fixed black at 60% (Qt #99000000). Behind drawer and dialogs."
       }
     },
     "typographyMeta": {
-      "body": {
-        "displayName": "Shell monospace",
-        "purpose": "System monospace alias with live base-size from shell.toml."
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Wordmark, Settings drawer title, shortcuts dialog title. Live: round(base*1.33)."
       },
-      "body-size-fallback": {
-        "displayName": "Base-size fallback",
-        "purpose": "Only used when shell.toml supplies no base-size."
+      "title": {
+        "displayName": "Title",
+        "purpose": "Dialog titles, empty-playlist headline. Live: round(base*1.17)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Controls, playlist titles, monitor title lines. Live: base-size."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase tracked section and monitor labels; same size untracked for small text. Live: max(11, round(base*.92))."
+      },
+      "slate": {
+        "displayName": "Slate",
+        "purpose": "One-message title in a monitor well; BLACKOUT at 700 with 2px tracking. Live: base+2."
       }
     },
     "shadows": [],
-    "motion": [],
-    "breakpoints": [],
-    "nativeQt": {
-      "platform": "Linux",
-      "framework": "Qt Quick Controls Material with custom shell-style visuals",
-      "units": "QML logical pixels; px in frontmatter is portable notation.",
-      "bindings": {
-        "palette": {
-          "expression": "theme.colors",
-          "source": "~/.local/state/omarchy/current/theme/colors.toml",
-          "roles": {
-            "window": "background",
-            "playlist": "background",
-            "selectedRow": "selection",
-            "primaryText": "foreground",
-            "secondaryText": "light_foreground",
-            "feedback": "red"
-          },
-          "parser": "All matching lowercase/underscore keys with six-digit quoted hex values are loaded; absent keys preserve Theme defaults."
-        },
-        "accent": {
-          "expression": "theme.accent",
-          "source": "colors.toml accent"
-        },
-        "materialMode": {
-          "expression": "theme.light ? Material.Light : Material.Dark",
-          "source": "colors.toml mode = light; dark otherwise"
-        },
-        "font": {
-          "expression": "theme.fontSize",
-          "source": "~/.local/state/omarchy/current/theme/shell.toml base-size",
-          "clamp": [
-            8,
-            24
-          ],
-          "family": "monospace",
-          "roleExpressions": {
-            "body": "theme.fontSize",
-            "header": "theme.fontSize+4",
-            "currentTitle": "theme.fontSize+2",
-            "sectionTitle": "theme.fontSize+1",
-            "path": "theme.fontSize-1"
-          }
-        },
-        "rounding": {
-          "expression": "theme.radius",
-          "source": "hyprctl -j getoption decoration:rounding",
-          "pollMs": 1000,
-          "use": "Material.roundedScale and error-banner radius; custom controls remain explicitly square.",
-          "fallback": "rounded.square"
-        },
-        "updates": {
-          "mechanism": "File and directory watches including colors.toml and shell.toml, re-armed after changes.",
-          "debounceMs": 80
-        },
-        "accentForeground": {
-          "expression": "theme.accentForeground",
-          "status": "Still exposed by Theme; custom highlighted BeamButton now uses theme.colors.foreground instead."
-        }
+    "motion": [
+      {
+        "name": "animations-switch",
+        "value": "motion = theme.animations ? 1 : 0",
+        "purpose": "Every duration is multiplied by this; Hyprland animations:enabled off makes all motion zero."
       },
-      "window": {
-        "default": {
-          "width": 800,
-          "height": 580
-        },
-        "minimum": {
-          "width": 620,
-          "height": 540
-        }
+      {
+        "name": "ease-out",
+        "value": "Easing.Bezier [0.23, 1, 0.32, 1]",
+        "purpose": "Shell ease-out for entrances, press scale, state moves, Take, iris, drawer open."
       },
-      "components": [
-        {
-          "name": "BeamButton",
-          "source": "src/BeamButton.qml",
-          "refersTo": "button",
-          "states": "Foreground text; alpha-derived flat/normal/highlighted fills; accent focus border."
-        },
-        {
-          "name": "BeamComboBox",
-          "source": "src/BeamComboBox.qml",
-          "refersTo": "combo-box",
-          "states": "Square field and popup; live palette; accent focus outline."
-        },
-        {
-          "name": "BeamCheckBox",
-          "source": "src/BeamCheckBox.qml",
-          "refersTo": "checkbox",
-          "geometry": "14px square indicator with 8px square checked mark."
-        },
-        {
-          "name": "BeamSlider",
-          "source": "src/BeamSlider.qml",
-          "refersTo": "slider-handle",
-          "geometry": "24px implicit control height; 4px track; small circular handle.",
-          "states": "Focus accent border; disabled selection-role handle."
-        },
-        {
-          "name": "IconButton",
-          "source": "src/IconButton.qml",
-          "refersTo": "icon-button",
-          "geometry": "16px artwork; 500ms tooltip.",
-          "states": "Highlight uses accent; focus adds accent outline; disabled icon alpha .35."
-        },
-        {
-          "name": "Playlist",
-          "source": "src/Main.qml",
-          "refersTo": "queue",
-          "states": "Live background, selection, foreground and light_foreground; missing-file red."
-        }
-      ],
-      "previewPolicy": "No fabricated HTML/CSS replicas; native QML metadata describes the actual components."
-    },
-    "evidence": {
-      "status": "Current shell-style implementation documented; visual review ongoing, no final verdict asserted.",
-      "screenshots": [
-        ".impeccable/review/desktop.png",
-        ".impeccable/review/compact.png",
-        ".impeccable/review/empty.png",
-        ".impeccable/review/danish.png",
-        ".impeccable/review/dark.png",
-        ".impeccable/review/readme.png"
-      ],
-      "detector": "No browser detector; native Qt.",
-      "composition": "No comp."
-    }
+      {
+        "name": "press-scale",
+        "value": ".97 over 160ms ease-out (.92 for Take and Play discs)",
+        "purpose": "Press feedback on buttons and icon buttons."
+      },
+      {
+        "name": "state-fill",
+        "value": "ColorAnimation 120ms (60ms dropdown rows)",
+        "purpose": "Alpha state fill and text colour changes."
+      },
+      {
+        "name": "popup",
+        "value": "opacity 0 to 1 and scale .97 to 1 over 180ms ease-out; out 120ms",
+        "purpose": "Dropdown lists and shell dialogs."
+      },
+      {
+        "name": "drawer",
+        "value": "open 260ms ease-out, close 180ms OutCubic",
+        "purpose": "Settings drawer."
+      },
+      {
+        "name": "slider-glide",
+        "value": "140ms OutCubic, off while dragging; knob grows to 1.15 over 110ms",
+        "purpose": "Slider fill and knob."
+      },
+      {
+        "name": "toggle",
+        "value": "120ms OutCubic knob slide",
+        "purpose": "Toggle switch."
+      },
+      {
+        "name": "chevron",
+        "value": "180 degree rotation over 160ms ease-out",
+        "purpose": "Dropdown indicator on open."
+      },
+      {
+        "name": "take-ghost",
+        "value": "420ms ease-out geometry; opacity .95, hold 300ms, fade 160ms",
+        "purpose": "Ghost card flies from the Cue well or a playlist row into Output; skipped when animations are off."
+      },
+      {
+        "name": "blackout-iris",
+        "value": "black disc grows to the well diagonal over 260ms ease-out; BLACKOUT word fades 200ms",
+        "purpose": "Blackout on the Output well."
+      },
+      {
+        "name": "on-air-frame",
+        "value": "opacity 240ms ease-out; border colour 160ms; label colour 240ms",
+        "purpose": "Accent or red frame around the Output well."
+      },
+      {
+        "name": "slate-crossfade",
+        "value": "out 90ms, swap, in 200ms ease-out",
+        "purpose": "Well slate when its message changes."
+      },
+      {
+        "name": "tally-pulse",
+        "value": "opacity 1 to .35 and back, 900ms each way, InOutSine, looping while live and animations are on",
+        "purpose": "On-air tally dot."
+      },
+      {
+        "name": "list-transitions",
+        "value": "add: fade + 16px slide 240ms; displaced and move: x,y 240ms ease-out",
+        "purpose": "Playlist ListView."
+      },
+      {
+        "name": "moved-row-lit",
+        "value": "yellow (or accent) at .18 for 2600ms or until hovered; in 120ms, out 600ms",
+        "purpose": "Marks the row the operator just moved."
+      },
+      {
+        "name": "error-band",
+        "value": "height 240ms ease-out; text opacity 200ms",
+        "purpose": "Error band under the header."
+      },
+      {
+        "name": "progress",
+        "value": "width 240ms",
+        "purpose": "Well progress and live-row progress tracks."
+      },
+      {
+        "name": "window-reveal",
+        "value": "root opacity 0 to 1 over 180ms ease-out",
+        "purpose": "Content appears once the window has its real size."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "default",
+        "value": "960x740"
+      },
+      {
+        "name": "minimum",
+        "value": "620x540"
+      }
+    ]
   },
-  "components": [],
+  "components": [
+    {
+      "name": "Shell Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Borderless at rest; foreground alpha fills on hover, focus, pressed, checked; highlighted = solid accent; bordered = .04 fill + 1px .4 outline; danger checked = solid red.",
+      "qml": "BeamButton { text: qsTr(\"Save…\"); highlighted: true }  // or bordered: true, danger: true + checkable"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "icon-button",
+      "description": "28px square vector action, 16px glyph, tooltip after 400ms; accentFill = 44px Take disc, filled = 40px Play disc.",
+      "qml": "IconButton { symbol: \"settings\"; label: qsTr(\"Settings\") }"
+    },
+    {
+      "name": "Dropdown",
+      "kind": "input",
+      "refersTo": "combo-box",
+      "description": "Bordered field, or quiet (borderless at rest); opens a 2px accent-bordered popup card from .97 scale.",
+      "qml": "BeamComboBox { quiet: true; model: [...]; Accessible.name: qsTr(\"Output type\") }"
+    },
+    {
+      "name": "Slider",
+      "kind": "input",
+      "refersTo": "slider",
+      "description": "4px track at .16 with foreground (or accent) fill, 14px knob growing to 1.15 under the pointer.",
+      "qml": "BeamSlider { accent: true; from: 0; to: backend.duration }"
+    },
+    {
+      "name": "Toggle",
+      "kind": "input",
+      "refersTo": "toggle",
+      "description": "38x20 shell switch; accent track when on; pill only when theme.radius > 0.",
+      "qml": "BeamCheckBox { text: qsTr(\"Auto next\") }"
+    },
+    {
+      "name": "Monitor Well",
+      "kind": "custom",
+      "refersTo": "monitor-well",
+      "description": "Label row + true-black 16:9 well with slate, badge, progress, on-air frame, tally pulse and Blackout iris.",
+      "qml": "MonitorWell { label: qsTr(\"Output\"); live: ...; blackout: ...; tools: [ BeamButton { danger: true } ] }"
+    },
+    {
+      "name": "Playlist Row",
+      "kind": "custom",
+      "refersTo": "playlist-row",
+      "description": "44px row: number and drag handle, play, title over path, duration, receding row actions; cued accent .16, moved row lit .18.",
+      "qml": "ListView delegate in Main.qml (height: win.rowHeight)"
+    },
+    {
+      "name": "Shell Popup",
+      "kind": "card",
+      "refersTo": "shell-popup",
+      "description": "Centred modal card, 2px accent border, 18px padding, modal scrim, .97-scale fade.",
+      "qml": "ShellPopup { id: help; width: Math.min(500, win.width - 48) }"
+    }
+  ],
   "narrative": {
-    "northStar": "The Omarchy shell projection panel",
-    "overview": "A compact, flat native controller following Omarchy shell panels, the complete live palette and shell monospace base-size. This supersedes the earlier large dark Material styling. The output remains a separate mpv media or standby surface.",
+    "northStar": "Two Monitors and a Take",
+    "overview": "Beam is a broadcast-style operator panel drawn in Omarchy 4.6's shell kit. The window is two monitors side by side, a private Cue on the left and the audience's Output on the right, with one round accent Take between them. Nothing reaches the screen until Take, and the interface makes that legible: the Cue well is quiet and labeled private; the Output well carries the accent frame, tally dot and progress only while the audience is actually seeing media. Transport, playlist and toggles sit below as a calm, dense work surface.\n\nEvery colour, the base type size, the corner radius and whether anything moves at all are read from the desktop live. Colours come from `~/.local/state/omarchy/current/theme/colors.toml`, base size from `shell.toml` (`base-size`, clamped 8 to 24), corners from Hyprland's effective `decoration:rounding` (capped at 4px inside Beam), and motion from Hyprland's `animations:enabled`. The frontmatter holds only the fallbacks Beam uses when those sources are missing (the dark fallback palette, 12px base, square corners) and the fixed media-well colours that never follow the theme. Light themes and dark themes are equally native; the rendered review set uses Catppuccin Latte and Tokyo Night.\n\nControls are borderless at rest and speak through alpha state fills of the foreground. Accent is spent on four things only: the primary action in a region, the cue selection, the on-air signal, and focus. Red is spent only on Blackout and errors. Motion follows the shell's grammar: one ease-out curve, short durations, a small press scale, and zero milliseconds everywhere when Hyprland animations are off.",
     "keyCharacteristics": [
-      "Full live light/dark palette",
-      "Compact monospace hierarchy",
-      "Square controls and small circular slider handles",
-      "Flexible queue between output and transport"
+      "Preview / Program layout: two equal 16:9 black monitor wells with a round accent Take between them.",
+      "Omarchy 4.6 shell kit: borderless controls, foreground alpha state fills, 1px form borders, 2px accent-bordered popups.",
+      "Live theme: palette, base size, rounding and the animations toggle all follow the desktop without restart.",
+      "Monospace at the shell type scale, one face for everything.",
+      "Flat: depth comes from tonal fills, hairline rules and accent outlines, never shadows.",
+      "Motion that explains state (Take ghost, Blackout iris, slate crossfade, tally pulse) and disappears entirely when animations are off."
     ],
     "rules": [
       {
-        "name": "The Whole Theme Rule",
-        "body": "Keep playlist, controls, text, selection, and feedback bound to live palette roles.",
+        "name": "The State Fill Rule",
+        "body": "Interactive surfaces are tinted foreground, never new colours: rest 0 (or .04 when the control must read as a field or a lone bordered action), hover and keyboard focus .08, checked or highlighted .18, pressed .22. Form borders are foreground at .4 (hover .25, disabled .16). Hairline rules are foreground at .12; the drawer edge at .20.",
         "section": "colors"
+      },
+      {
+        "name": "The Accent Wash Rule",
+        "body": "Selection is accent at .16 (the cued row, and the cue chip in settings that mirrors it). A solid accent fill is reserved for one primary action per region and the Take disc.",
+        "section": "colors"
+      },
+      {
+        "name": "The Red Means Dark Rule",
+        "body": "Red appears only when the audience's picture is being withheld (Blackout) or something has failed. It is never decoration and never a hover.",
+        "section": "colors"
+      },
+      {
+        "name": "The True Black Well Rule",
+        "body": "Monitor wells are black with white slate text in every theme, so the operator reads the picture, not the chrome.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Face Rule",
+        "body": "Everything is set in the shell monospace. Hierarchy comes from the five steps above and weight 600, never from a second family or a size outside the scale.",
+        "section": "typography"
+      },
+      {
+        "name": "The Label Names a Region Rule",
+        "body": "Uppercase tracked labels name a working region (a monitor, the playlist, a settings group), open that region (inline in a monitor's tool row, or heading a settings group), and never stand as a decorative line above a headline.",
+        "section": "typography"
+      },
+      {
+        "name": "The Playlist Always Shows Rule",
+        "body": "Monitors give up height before the playlist loses its rows; the list keeps a 96px floor at the minimum window size.",
+        "section": "layout"
+      },
+      {
+        "name": "The Outline Lifts Rule",
+        "body": "A surface that floats above the window gets a 2px accent border and the modal scrim, never a shadow.",
+        "section": "elevation"
       }
     ],
     "dos": [
-      "Do follow the full live palette and shell font size.",
-      "Do retain compact geometry and accessible keyboard semantics."
+      "**Do** bind every colour, size, corner and duration to `theme` (`theme.colors.*`, `theme.accent`, `theme.accentForeground`, `theme.fontSize`, `theme.radius`, `theme.animations`); use the frontmatter values only as fallbacks.",
+      "**Do** express interaction state as foreground alpha: .04 rest field, .08 hover and focus, .18 selected, .22 pressed; selection as accent at .16.",
+      "**Do** multiply every duration by the animations switch so motion is zero when Hyprland animations are off, and use the shell ease-out `[0.23, 1, 0.32, 1]` for entrances and state moves (60 to 180ms controls, 180 in and 120 out popups, 240 to 420ms state changes).",
+      "**Do** cap corners at `min(4, theme.radius)` and keep the Take disc, Play disc, status dots and slider knobs round.",
+      "**Do** keep monitor wells true black with white slate text and a strict 16:9 picture in every theme.",
+      "**Do** give each region at most one solid accent action; use bordered or borderless buttons for everything else.",
+      "**Do** mirror the layout for right-to-left languages, including fills, progress and knobs."
     ],
     "donts": [
-      "Don't restore oversized rounded Material controls.",
-      "Don't freeze fallback colors or dynamic type sizes.",
-      "Don't invent browser tokens or replicas."
+      "**Don't** add drop shadows; floating surfaces get the 2px accent border and the scrim.",
+      "**Don't** use red for anything but Blackout and errors.",
+      "**Don't** light the Output well's accent frame, tally or live badge unless the audience is actually seeing media.",
+      "**Don't** introduce a second font family or sizes outside the five-step scale.",
+      "**Don't** let motion delay an action: Take plays at once and its ghost is decoration on top.",
+      "**Don't** hard-code theme colours; the only fixed colours are the media-well blacks, whites, blackout red and the two scrims."
     ]
   }
 }

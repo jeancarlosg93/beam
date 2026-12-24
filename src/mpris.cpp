@@ -5,11 +5,14 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QTimer>
+#include <QWindow>
 
 Mpris::Mpris(Backend *b, const QString &service, QObject *parent) : QObject(parent), backend(b) {
     new MprisRoot(this);
     new MprisPlayer(this);
+    new BeamControl(this);
     auto bus = QDBusConnection::sessionBus();
     m_service = service.isEmpty() ? "org.mpris.MediaPlayer2.beam" : service;
     m_registered = bus.registerService(m_service);
@@ -44,7 +47,24 @@ void Mpris::publish() {
     message << QString("org.mpris.MediaPlayer2.Player") << changed << QStringList{};
     QDBusConnection::sessionBus().send(message);
 }
-void MprisRoot::Quit() { QTimer::singleShot(0, qApp, &QCoreApplication::quit); }
+// Quit behaves like closing the window, so unfinished Chromecast copies are
+// completed first; asked again with no window showing, it quits outright.
+void MprisRoot::Quit() {
+    QTimer::singleShot(0, qApp, [] {
+        bool closed = false;
+        for (auto *window : QGuiApplication::topLevelWindows())
+            if (window->isVisible()) { window->close(); closed = true; }
+        if (!closed) QCoreApplication::quit();
+    });
+}
+bool BeamControl::Reopen(const QStringList &uris) {
+    if (!m_owner->backend->released()) return false;
+    QList<QUrl> files;
+    for (const auto &uri : uris) files << QUrl(uri);
+    emit m_owner->raiseRequested();
+    if (!files.isEmpty()) emit m_owner->filesReceived(files);
+    return true;
+}
 QDBusObjectPath MprisPlayer::trackId() const {
     if (b->current()<0) return QDBusObjectPath("/org/mpris/MediaPlayer2/TrackList/NoTrack");
     const auto hash = QCryptographicHash::hash(b->mediaId(b->current()).toUtf8(),QCryptographicHash::Sha256).toHex();
@@ -54,7 +74,7 @@ QVariantMap MprisPlayer::metadata() const {
     if (b->current()<0) return {};
     const QString path=b->mediaPath(b->current());
     return {{"mpris:trackid",QVariant::fromValue(trackId())}, {"mpris:length",qlonglong(b->duration()*1000000)},
-        {"xesam:title",QFileInfo(path).completeBaseName()}, {"xesam:url",QUrl::fromLocalFile(path).toString()}};
+        {"xesam:title",b->mediaTitle(b->current())}, {"xesam:url",QUrl::fromLocalFile(path).toString()}};
 }
 QVariantMap MprisPlayer::properties() const {
     return {{"PlaybackStatus",status()}, {"LoopStatus",loop()}, {"Rate",rate()}, {"Metadata",metadata()},
@@ -81,7 +101,7 @@ void MprisPlayer::SetPosition(const QDBusObjectPath &track, qlonglong p) {
 }
 void MprisPlayer::OpenUri(const QString &uri) {
     const QUrl url(uri);
-    if (!url.isLocalFile()) return;
+    if (!url.isLocalFile() || b->released()) return;
     const int previousCount=b->count(); b->addFiles({url});
     if (b->count()>previousCount) b->play(b->count()-1);
 }

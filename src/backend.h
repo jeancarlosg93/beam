@@ -20,6 +20,9 @@ class Backend : public QObject {
   Q_PROPERTY(QString receiver READ receiver WRITE setReceiver NOTIFY changed)
   Q_PROPERTY(bool discovering READ discovering NOTIFY changed)
   Q_PROPERTY(QVariantList playlist READ playlist NOTIFY playlistChanged)
+  // Of the Chromecast copy being made; its own signal, so progress never
+  // rebuilds the playlist.
+  Q_PROPERTY(double castProgress READ castProgress NOTIFY castProgressChanged)
   Q_PROPERTY(QStringList screens READ screens NOTIFY changed)
   Q_PROPERTY(QStringList screenLabels READ screenLabels NOTIFY changed)
   Q_PROPERTY(QString screen READ screen WRITE setScreen NOTIFY changed)
@@ -48,11 +51,9 @@ class Backend : public QObject {
                  changed)
   Q_PROPERTY(bool previewEnabled READ previewEnabled WRITE setPreviewEnabled
                  NOTIFY changed)
-  Q_PROPERTY(
-      QString previewMode READ previewMode WRITE setPreviewMode NOTIFY changed)
-  Q_PROPERTY(QString livePreview READ livePreview NOTIFY previewChanged)
+  // What the audience player was last told to show, for the Output monitor.
+  Q_PROPERTY(QVariantMap liveView READ liveView NOTIFY previewChanged)
   Q_PROPERTY(QString cuePreview READ cuePreview NOTIFY previewChanged)
-  Q_PROPERTY(QString previewMessage READ previewMessage NOTIFY previewChanged)
   Q_PROPERTY(QString outputState READ outputState NOTIFY changed)
   Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY changed)
   Q_PROPERTY(
@@ -69,6 +70,10 @@ public:
     return index >= 0 && index < count() ? m_queue.items[index].path
                                          : QString();
   }
+  Q_INVOKABLE QString mediaTitle(int index) const {
+    return index >= 0 && index < count() ? m_queue.items[index].displayTitle()
+                                         : QString();
+  }
   QString mediaId(int index) const {
     return index >= 0 && index < count() ? m_queue.items[index].id : QString();
   }
@@ -79,7 +84,8 @@ public:
   QString screen() const { return m_screen; }
   int current() const { return m_current; }
   int cueIndex() const { return m_cue; }
-  QVariantMap cueItem() const { return playlist().value(m_cue).toMap(); }
+  QVariantMap cueItem() const { return row(m_cue); }
+  double castProgress() const { return m_prep.progress(); }
   QString totalDuration() const { return m_queue.total(); }
   QString playlistName() const;
   bool dirty() const { return m_dirty; }
@@ -114,10 +120,8 @@ public:
   bool blackout() const { return m_blackout; }
   bool blackoutAudio() const { return m_blackoutAudio; }
   bool previewEnabled() const { return m_previewEnabled; }
-  QString previewMode() const { return m_previewMode; }
-  QString livePreview() const { return m_livePreview; }
+  QVariantMap liveView() const;
   QString cuePreview() const { return m_cuePreview; }
-  QString previewMessage() const { return m_previewMessage; }
   QString outputState() const;
   QVariantList audioDevices() const { return m_audioDevices; }
   QString audioDevice() const { return m_audioDevice; }
@@ -132,7 +136,6 @@ public:
   void setBlackout(bool value);
   void setBlackoutAudio(bool value);
   void setPreviewEnabled(bool value);
-  void setPreviewMode(const QString &value);
   void setAudioDevice(const QString &value);
   void setAudioDevices(const QVariantList &devices);
   void updateScreens(const QStringList &names, const QStringList &labels);
@@ -170,9 +173,16 @@ public:
   }
   Q_INVOKABLE QString clock(double seconds) const;
   void setPlaceholder(const QUrl &url);
+  // The window has closed while Chromecast copies are still being made: the
+  // audience output closes as on quit, and preparation carries on windowless.
+  void releaseOutput();
+  // Its window is back. Until then nothing may reach the audience.
+  void reclaimOutput();
+  bool released() const { return m_released; }
 signals:
   void changed();
   void playlistChanged();
+  void castProgressChanged();
   void previewChanged();
   void seeked(double seconds);
 private slots:
@@ -188,13 +198,19 @@ private:
   void fail(const QString &message);
   void applyItem();
   void applyAudio();
-  void capturePreview();
   void captureCue();
   void resetCuePreview();
-  void invalidatePreview();
+  void updateLiveView();
   void openPicker(const QString &action);
+  // Re-queues preparations saved by an earlier session once each item's probe
+  // says whether it still needs a copy.
+  void resumePreparation();
+  void preparationChanged();
+  QVariantMap row(int index) const;
   CastOutput m_cast;
   CastPrep m_prep;
+  QStringList m_resumePrep, m_savedPrep;
+  bool m_prepBatch = false, m_released = false, m_previewOnReclaim = false;
   QString m_outputMode = "local", m_receiver, m_remoteState, m_remoteId;
   int m_remoteSequence = 0;
   QVariantList m_receivers;
@@ -211,18 +227,16 @@ private:
        m_pickerPending = false;
   bool m_blackout = false, m_blackoutAudio = true, m_previewEnabled = false,
        m_testing = false;
-  QString m_pendingId, m_audioDevice = "auto", m_livePreview, m_cuePreview,
-                       m_previewMessage;
-  QString m_capturePath, m_cuePath, m_cueToken, m_deviceWarning;
-  QString m_previewMode = "low";
+  QString m_pendingId, m_audioDevice = "auto", m_cuePreview;
+  QString m_cuePath, m_cueToken, m_deviceWarning;
   int m_retries = 0, m_requestId = 0, m_captureSequence = 0,
-      m_previewGeneration = 0;
+      m_liveSerial = 0;
   QHash<int, QString> m_requests;
   QVariantList m_audioDevices;
   QList<QProcess *> m_identify;
   QProcess m_process, m_deviceProcess, m_cueProcess;
   QLocalSocket m_socket;
-  QTimer m_connectTimer, m_previewTimer, m_cueTimer, m_identifyTimer;
+  QTimer m_connectTimer, m_cueTimer, m_identifyTimer;
   QTemporaryDir m_runtime;
   QByteArray m_buffer, m_log;
 };

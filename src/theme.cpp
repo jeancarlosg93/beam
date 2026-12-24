@@ -32,11 +32,24 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
     connect(&m_roundingProcess, &QProcess::errorOccurred, this, [this] { m_roundingTimeout.stop(); });
     connect(&m_roundingProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         m_roundingTimeout.stop();
-        const auto value = QJsonDocument::fromJson(m_roundingProcess.readAllStandardOutput()).object().value("int");
-        if (code != 0 || status != QProcess::NormalExit || !value.isDouble() || value.toInt(-1) < 0)
+        if (code != 0 || status != QProcess::NormalExit)
             return;
-        if (value.toInt() != m_radius) {
-            m_radius = value.toInt();
+        // A batch answers with one JSON object per option, separated by blank lines.
+        int radius = m_radius;
+        bool animations = m_animations;
+        const auto chunks = QString::fromUtf8(m_roundingProcess.readAllStandardOutput())
+                                .split(QRegularExpression("\\n\\s*\\n"), Qt::SkipEmptyParts);
+        for (const auto &chunk : chunks) {
+            const auto object = QJsonDocument::fromJson(chunk.trimmed().toUtf8()).object();
+            const auto option = object.value("option").toString();
+            if (option == "animations:enabled" && object.value("bool").isBool())
+                animations = object.value("bool").toBool();
+            else if (option != "animations:enabled" && object.value("int").toInt(-1) >= 0)
+                radius = object.value("int").toInt();
+        }
+        if (radius != m_radius || animations != m_animations) {
+            m_radius = radius;
+            m_animations = animations;
             emit changed();
         }
     });
@@ -57,7 +70,7 @@ Theme::~Theme() {
 void Theme::refreshRounding() {
     if (m_hyprctl.isEmpty() || m_roundingProcess.state() != QProcess::NotRunning)
         return;
-    m_roundingProcess.start(m_hyprctl, {"-j", "getoption", "decoration:rounding"});
+    m_roundingProcess.start(m_hyprctl, {"-j", "--batch", "getoption decoration:rounding ; getoption animations:enabled"});
     m_roundingTimeout.start();
 }
 

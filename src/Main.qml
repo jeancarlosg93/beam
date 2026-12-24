@@ -5,7 +5,7 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: win
-    width: 800; height: 580
+    width: 960; height: 740
     minimumWidth: 620; minimumHeight: 540
     visible: true; title: "Beam"
     color: theme.colors.background
@@ -14,21 +14,48 @@ ApplicationWindow {
     Material.accent: theme.accent; Material.primary: theme.colors.background
     Material.foreground: theme.colors.foreground; Material.roundedScale: theme.radius
     readonly property color modalScrim: "#99000000"
+    // Shell type scale and motion grammar, derived from base-size and Hyprland's
+    // animations toggle so every size and duration follows the desktop live.
+    readonly property int small: Math.max(11, Math.round(theme.fontSize * .92))
+    readonly property int titleSize: Math.round(theme.fontSize * 1.17)
+    readonly property int heading: Math.round(theme.fontSize * 1.33)
+    readonly property int motion: theme.animations ? 1 : 0
+    readonly property var easeOut: [.23, 1, .32, 1, 1, 1]
+    readonly property color rule: Qt.alpha(theme.colors.foreground, .12)
+    readonly property int rowHeight: 44
     // Chromecast preparation note for a playlist row; empty when nothing to say.
     function castNote(item) {
-        if (backend.localOutput || !item) return ""
+        if (!item) return ""
+        // A copy being made is always shown, so it can always be cancelled.
+        if (backend.localOutput && !["queued","preparing"].includes(item.castStatus)) return ""
         switch (item.castStatus) {
         case "needed": return qsTr("Needs preparing for Chromecast")
         case "queued": return qsTr("Waiting to prepare for Chromecast")
-        case "preparing": return qsTr("Preparing for Chromecast · %1%").arg(Math.floor((item.castProgress || 0)*100))
+        case "preparing": return qsTr("Preparing for Chromecast · %1%").arg(Math.floor(backend.castProgress*100))
         case "ready": return qsTr("Prepared for Chromecast")
         case "failed": return qsTr("Preparing for Chromecast failed")
         }
         return ""
     }
     function castPending() { return backend.playlist.some(i => i.castStatus === "needed" || i.castStatus === "failed") }
-    function titleAt(i) { return i >= 0 && i < backend.playlist.length ? backend.playlist[i].title : qsTr("No media selected") }
+    function titleAt(i) { return backend.mediaTitle(i) || qsTr("No media selected") }
     function openPlaylist() { if (backend.dirty) discard.open(); else backend.choosePlaylist("open") }
+    // Take: a ghost of what is being sent flies into the Output monitor while the
+    // audience action happens at once; the motion never delays playback.
+    function take(fromItem, index) {
+        const target = output.well
+        if (motion && fromItem && target.width > 0) {
+            const a = fromItem.mapToItem(win.contentItem, 0, 0)
+            const b = target.mapToItem(win.contentItem, 0, 0)
+            ghost.title = titleAt(index)
+            ghost.frame = index === backend.cueIndex ? backend.cuePreview : ""
+            ghost.x = a.x; ghost.y = a.y; ghost.width = fromItem.width; ghost.height = fromItem.height
+            ghostFly.to = Qt.rect(b.x, b.y, target.width, target.height)
+            ghostFly.restart()
+        }
+        cue.rolling = false
+        backend.play(index)
+    }
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: help.open() }
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: backend.chooseFiles() }
@@ -40,40 +67,97 @@ ApplicationWindow {
     Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; onActivated: backend.seek(backend.position+5) }
     Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; onActivated: backend.seek(backend.position-5) }
     Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; enabled: !backend.volumeFixed; onActivated: backend.muted = !backend.muted }
-    Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; onActivated: { backend.dismissIdentify(); backend.stop() } }
+    Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; onActivated: { if (queue.dragging) { queue.cancelDrag(); return } backend.dismissIdentify(); backend.stop() } }
+
+    // Reusable pieces in the shell's vocabulary.
+    component SectionLabel: Label {
+        font.pixelSize: win.small; font.letterSpacing: 1.2; font.weight: Font.DemiBold
+        font.capitalization: Font.AllUppercase; color: theme.accent
+    }
+    // A press that travels lifts its playlist row; one that does not is a tap.
+    component RowDrag: MouseArea {
+        required property Item row
+        property real pressY: 0
+        property bool lifted: false
+        signal tapped()
+        anchors.fill: parent; preventStealing: true
+        onPressed: mouse => { pressY = mouse.y; lifted = false }
+        onPositionChanged: mouse => {
+            // The row moves under the pointer, so measure in the list instead.
+            const inView = mapToItem(queue, 0, mouse.y).y
+            if (!lifted && queue.count > 1 && Math.abs(mouse.y - pressY) > 6) {
+                lifted = true
+                queue.startDrag(row.index, mapToItem(row, 0, pressY).y, inView)
+            } else if (lifted && queue.dragFrom === row.index && !queue.settling)
+                queue.dragPointer = inView
+        }
+        onReleased: if (lifted && queue.dragFrom === row.index) queue.dropDrag()
+        onCanceled: if (lifted) queue.cancelDrag()
+        onClicked: if (!lifted) tapped()
+    }
+    component Rule: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.rule }
+    component ShellPopup: Popup {
+        id: shellPopup
+        anchors.centerIn: parent; modal: true; focus: true; padding: 18
+        Overlay.modal: Rectangle { color: win.modalScrim }
+        background: Rectangle { color: theme.colors.background; border.color: theme.accent; border.width: 2; radius: Math.min(4, theme.radius) }
+        enter: Transition { ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut }
+            NumberAnimation { property: "scale"; from: .97; to: 1; duration: 180 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } } }
+        exit: Transition { ParallelAnimation {
+            NumberAnimation { property: "opacity"; to: 0; duration: 120 * win.motion }
+            NumberAnimation { property: "scale"; to: .97; duration: 120 * win.motion } } }
+    }
+
     Item {
+        id: root
         anchors.fill: parent
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
+        // Content appears once the window has its real size, like Folio.
+        opacity: 0
+        Component.onCompleted: opacity = 1
+        Behavior on opacity { NumberAnimation { duration: 180 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+
         ColumnLayout {
-            anchors.fill: parent; anchors.margins: 16; spacing: 8
+            anchors.fill: parent; spacing: 0
+
+            // ---------------------------------------------------------- header
             RowLayout {
-                Layout.fillWidth: true
-                Label { text: "Beam"; font.pixelSize: theme.fontSize+4; font.weight: Font.DemiBold }
-                Label { text: backend.outputState; color: backend.blackout ? theme.colors.red : theme.colors.light_foreground; Layout.fillWidth: true; leftPadding: 8; font.weight: backend.blackout ? Font.Bold : Font.Normal }
-                BeamButton { visible: backend.localOutput; text: qsTr("Blackout"); checkable: true; checked: backend.blackout; highlighted: checked; enabled: backend.projecting; onClicked: backend.blackout = !backend.blackout }
-                BeamButton { visible: backend.localOutput; text: qsTr("Preview"); checkable: true; checked: backend.previewEnabled; onClicked: { backend.previewEnabled = !backend.previewEnabled; if (backend.previewEnabled) win.height = Math.max(win.height,740) } }
-                BeamButton { text: qsTr("Settings"); checkable: true; checked: settings.opened; onClicked: settings.opened ? settings.close() : settings.open() }
-            }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 8
+                Layout.fillWidth: true; Layout.preferredHeight: 52
+                Layout.leftMargin: 18; Layout.rightMargin: 14; spacing: 8
+                Label { text: "Beam"; font.pixelSize: win.heading; font.weight: Font.DemiBold; Layout.rightMargin: 6 }
+                Rectangle {
+                    // Route state: accent while the audience sees media, red on blackout,
+                    // a hollow ring while the output is off.
+                    readonly property bool onAir: backend.projecting && backend.ready && (backend.mediaActive || backend.testing)
+                    implicitWidth: 8; implicitHeight: 8; radius: 4; Layout.leftMargin: 4
+                    color: backend.blackout ? theme.colors.red : onAir ? theme.accent : backend.projecting ? theme.colors.light_foreground : "transparent"
+                    border.width: backend.projecting ? 0 : 1; border.color: Qt.alpha(theme.colors.foreground, .5)
+                    Behavior on color { ColorAnimation { duration: 240 * win.motion } }
+                    Accessible.role: Accessible.Indicator; Accessible.name: backend.outputState
+                }
                 BeamComboBox {
-                    objectName: "outputMode"; implicitWidth: 220
+                    objectName: "outputMode"; quiet: true
+                    Layout.fillWidth: true; Layout.minimumWidth: 72; Layout.maximumWidth: 210
                     model: [qsTr("Connected display"), qsTr("Wireless · Chromecast")]
                     currentIndex: backend.localOutput ? 0 : 1
                     enabled: !backend.projecting && !backend.discovering
                     Accessible.name: qsTr("Output type")
-                    onActivated: backend.outputMode = currentIndex === 0 ? "local" : "chromecast"
+                    onActivated: { backend.outputMode = currentIndex === 0 ? "local" : "chromecast"; if (currentIndex === 1) backend.discoverReceivers() }
                 }
                 BeamComboBox {
-                    visible: backend.localOutput; Layout.fillWidth: true; model: backend.screenLabels
+                    visible: backend.localOutput; quiet: true
+                    Layout.fillWidth: true; Layout.minimumWidth: 72; Layout.maximumWidth: 360
+                    model: backend.screenLabels
                     currentIndex: backend.screens.indexOf(backend.screen); enabled: !backend.projecting
                     displayText: currentIndex < 0 ? qsTr("Unavailable: %1").arg(backend.screen) : currentText
                     Accessible.name: qsTr("Output display")
                     onActivated: backend.screen = backend.screens[currentIndex]
                 }
                 BeamComboBox {
-                    objectName: "receiver"; visible: !backend.localOutput; Layout.fillWidth: true
+                    objectName: "receiver"; visible: !backend.localOutput; quiet: true
+                    Layout.fillWidth: true; Layout.minimumWidth: 72; Layout.maximumWidth: 360
                     model: backend.receivers.map(d => d.label)
                     currentIndex: backend.receivers.map(d => d.id).indexOf(backend.receiver)
                     enabled: !backend.projecting && !backend.discovering
@@ -85,175 +169,493 @@ ApplicationWindow {
                     visible: !backend.localOutput; text: backend.discovering ? qsTr("Searching…") : qsTr("Search")
                     enabled: !backend.projecting && !backend.discovering; onClicked: backend.discoverReceivers()
                 }
-                BeamButton { visible: backend.localOutput; text: backend.projecting ? qsTr("End projection") : qsTr("Start projection"); highlighted: !backend.projecting; enabled: backend.screens.indexOf(backend.screen) >= 0; onClicked: backend.projecting ? backend.endProjection() : backend.project() }
-            }
-            RowLayout {
-                visible: !backend.localOutput; Layout.fillWidth: true
-                Label {
-                    text: qsTr("Same local network required. Preparing a cue stays private; switching videos may take a moment.")
-                    wrapMode: Text.WordWrap; Layout.fillWidth: true; color: theme.colors.light_foreground
+                Item { Layout.fillWidth: true }
+                BeamButton {
+                    visible: backend.localOutput; Layout.minimumWidth: implicitWidth
+                    text: backend.projecting ? qsTr("End projection") : qsTr("Start projection")
+                    highlighted: !backend.projecting; bordered: backend.projecting
+                    enabled: backend.screens.indexOf(backend.screen) >= 0
+                    onClicked: backend.projecting ? backend.endProjection() : backend.project()
                 }
                 BeamButton {
+                    visible: !backend.localOutput; Layout.minimumWidth: implicitWidth
                     text: backend.projecting ? qsTr("Disconnect") : qsTr("Connect")
-                    highlighted: !backend.projecting
+                    highlighted: !backend.projecting; bordered: backend.projecting
                     enabled: backend.projecting || (!backend.discovering && backend.receivers.map(d => d.id).indexOf(backend.receiver) >= 0)
                     onClicked: backend.projecting ? backend.endProjection() : backend.project()
                 }
+                IconButton { symbol: "settings"; label: qsTr("Settings"); highlighted: settings.opened; onClicked: settings.opened ? settings.close() : settings.open() }
+                IconButton { symbol: "help"; label: qsTr("Keyboard shortcuts"); onClicked: help.open() }
             }
-            Rectangle {
-                visible: backend.error.length > 0; Layout.fillWidth: true; implicitHeight: errorRow.implicitHeight+12
-                color: Qt.alpha(theme.colors.red,.1)
-                RowLayout { id: errorRow; anchors.fill: parent; anchors.margins: 6
-                    Label { text: backend.error; color: theme.colors.red; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 3; elide: Text.ElideRight }
-                    BeamButton { flat: true; text: qsTr("Dismiss"); onClicked: backend.dismissError() }
+            Rule {}
+
+            // ---------------------------------------------------------- error
+            Item {
+                id: errorBand
+                readonly property bool shown: backend.error.length > 0
+                Layout.fillWidth: true; clip: true
+                property real openHeight: shown ? errorRow.implicitHeight + 14 : 0
+                Behavior on openHeight { NumberAnimation { duration: 240 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+                Layout.preferredHeight: openHeight
+                Rectangle { anchors.fill: parent; color: Qt.alpha(theme.colors.red, .1) }
+                RowLayout {
+                    id: errorRow; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                    anchors.margins: 7; anchors.leftMargin: 18; anchors.rightMargin: 14
+                    opacity: errorBand.shown ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 200 * win.motion } }
+                    Label { text: backend.error; textFormat: Text.PlainText; color: theme.colors.red; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 3; elide: Text.ElideRight }
+                    BeamButton { text: qsTr("Dismiss"); onClicked: backend.dismissError() }
                 }
             }
+
+            // ---------------------------------------------------------- monitors
             RowLayout {
-                Layout.fillWidth: true
-                Label { text: backend.playlistName + (backend.dirty ? " *" : ""); font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideMiddle }
-                BeamButton { text: qsTr("Open…"); onClicked: win.openPlaylist() }
-                BeamButton { text: qsTr("Save…"); onClicked: backend.choosePlaylist("save") }
-                BeamButton { text: qsTr("Add media…"); onClicked: backend.chooseFiles() }
-            }
-            Rectangle {
-                Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 80
-                color: theme.colors.background; border.width: 1; border.color: Qt.alpha(theme.colors.foreground,.16)
-                ListView {
-                    id: queue; objectName: "queue"; anchors.fill: parent; anchors.margins: 1; clip: true
-                    model: backend.playlist; currentIndex: backend.cueIndex
-                    ScrollBar.vertical: ScrollBar {}
-                    delegate: Rectangle {
-                        id: row; required property int index; required property var modelData
-                        width: queue.width; height: 44
-                        color: index === backend.cueIndex ? theme.colors.selection : rowHover.hovered ? Qt.alpha(theme.colors.foreground,.08) : "transparent"
-                        HoverHandler { id: rowHover }
-                        RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 4; spacing: 4
-                            Item {
-                                width: 20; Layout.fillHeight: true
-                                Text { anchors.centerIn: parent; text: String(row.index+1); color: theme.colors.light_foreground; font: win.font }
-                                MouseArea {
-                                    id: drag; objectName: "reorder"+row.index; anchors.fill: parent; cursorShape: Qt.SizeVerCursor; preventStealing: true
-                                    property real originY: 0
-                                    onPressed: mouse => { originY = mapToItem(queue,0,mouse.y).y }
-                                    onReleased: mouse => { const target = Math.max(0,Math.min(backend.playlist.length-1,Math.floor((mapToItem(queue,0,mouse.y).y+queue.contentY)/44))); backend.move(row.index,target) }
-                                    Accessible.name: qsTr("Drag to reorder")
-                                }
+                id: stage
+                Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; Layout.topMargin: 12
+                spacing: 8
+                // Monitors keep 16:9 but give up height so the playlist always shows rows.
+                readonly property real column: (win.width - 36 - takeColumn.width - 2 * spacing) / 2
+                readonly property real wellHeight: Math.round(Math.max(84, Math.min(column * 9 / 16, (win.height - 330) * .55)))
+
+                MonitorWell {
+                    id: cue
+                    Layout.fillWidth: true; Layout.preferredWidth: stage.column; Layout.alignment: Qt.AlignTop
+                    wellHeight: stage.wellHeight
+                    label: qsTr("Cue")
+                    detail: backend.cueIndex >= 0 ? qsTr("Private · starts %1").arg(backend.clock(backend.cueItem.start || 0)) : qsTr("Private")
+                    property bool rolling: false
+                    readonly property bool canRoll: backend.previewEnabled && backend.cueItem.duration > .1 && !backend.cueItem.missing
+                    readonly property string itemId: backend.cueItem.id || ""
+                    onItemIdChanged: rolling = false
+                    onCanRollChanged: if (!canRoll) rolling = false
+                    view.source: backend.previewEnabled && backend.cueIndex >= 0 && !backend.cueItem.missing ? backend.cueItem.path : ""
+                    view.start: backend.cueItem.start || 0
+                    view.subtitle: backend.cueItem.subtitle || "no"
+                    view.aspect: backend.cueItem.aspect || "preserve"
+                    view.playing: rolling
+                    Connections { target: cue.view; function onEnded() { cue.rolling = false } }
+                    badge: backend.cueIndex < 0 ? "" : rolling ? (backend.cueIndex + 1) + " · " + backend.clock(view.time) : String(backend.cueIndex + 1)
+                    slateTitle: win.titleAt(backend.cueIndex)
+                    slateDetail: backend.cueIndex < 0 ? qsTr("Select a playlist row to prepare it privately.")
+                               : backend.cueItem.missing ? qsTr("File missing · Relink in settings")
+                               : backend.previewEnabled ? (view.failed ? qsTr("Preview unavailable for this file") : qsTr("Loading preview…"))
+                               : backend.localOutput ? qsTr("Turn on Preview to see it here.") : ""
+                    tools: [
+                        BeamButton {
+                            visible: backend.localOutput; text: qsTr("Preview"); checkable: true; checked: backend.previewEnabled
+                            implicitHeight: 26; font.pixelSize: win.small
+                            Accessible.name: qsTr("Show live video in both monitors")
+                            onClicked: backend.previewEnabled = !backend.previewEnabled
+                        },
+                        IconButton {
+                            objectName: "rollCue"; visible: backend.localOutput && backend.previewEnabled; size: 26
+                            symbol: cue.rolling ? "pause" : "play"; enabled: cue.canRoll
+                            label: cue.rolling ? qsTr("Pause private playback") : qsTr("Play privately, without sound")
+                            onClicked: {
+                                // Rolling again after the end starts over from the cue point.
+                                if (!cue.rolling && cue.view.atEnd) cue.view.restart()
+                                cue.rolling = !cue.rolling
                             }
-                            IconButton { symbol: "play"; label: qsTr("Play this video"); highlighted: backend.mediaActive && row.index === backend.current; onClicked: backend.play(row.index) }
-                            Item {
-                                Layout.fillWidth: true; Layout.fillHeight: true
-                                ColumnLayout {
-                                    anchors.fill: parent; anchors.topMargin: 5; anchors.bottomMargin: 5; spacing: 2
-                                    Label { text: row.modelData.title; elide: Text.ElideRight; Layout.fillWidth: true; font.weight: row.index === backend.current && backend.mediaActive ? Font.DemiBold : Font.Normal; color: row.modelData.missing ? theme.colors.red : theme.colors.foreground }
-                                    Label {
-                                        objectName: "castNote"+row.index
-                                        text: row.modelData.missing ? qsTr("File missing · Relink in settings") : win.castNote(row.modelData) || row.modelData.path
-                                        elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: theme.fontSize-1
-                                        color: !row.modelData.missing && row.modelData.castStatus === "failed" && !backend.localOutput ? theme.colors.red : theme.colors.light_foreground
-                                    }
-                                }
-                                MouseArea { objectName: "cueRow"+row.index; anchors.fill: parent; onClicked: backend.cue(row.index) }
+                        }
+                    ]
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.preferredHeight: 28; spacing: 8
+                        Label {
+                            text: win.titleAt(backend.cueIndex); Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
+                            font.weight: Font.DemiBold
+                            color: backend.cueItem.missing ? theme.colors.red : backend.cueIndex >= 0 ? theme.colors.foreground : theme.colors.light_foreground
+                        }
+                        Label { text: qsTr("Start"); color: theme.colors.light_foreground }
+                        TextField {
+                            objectName: "cueStart"; implicitWidth: 62; implicitHeight: 26
+                            topPadding: 0; bottomPadding: 0; leftPadding: 8; rightPadding: 8
+                            verticalAlignment: TextInput.AlignVCenter
+                            enabled: backend.cueIndex >= 0
+                            text: backend.cueItem.start !== undefined ? Number(backend.cueItem.start).toFixed(1) : "0.0"
+                            color: theme.colors.foreground; font: win.font; selectByMouse: true
+                            horizontalAlignment: Text.AlignRight
+                            validator: DoubleValidator { bottom: 0; locale: "C" }
+                            Accessible.name: qsTr("Cue start in seconds")
+                            onEditingFinished: backend.setCueSetting("start",Number(text))
+                            background: Rectangle {
+                                radius: Math.min(4, theme.radius)
+                                color: Qt.alpha(theme.colors.foreground, parent.activeFocus ? .08 : .04)
+                                border.width: parent.activeFocus ? 2 : 1
+                                border.color: parent.activeFocus ? theme.accent : Qt.alpha(theme.colors.foreground, .4)
                             }
-                            Label { text: backend.clock(row.modelData.duration); color: theme.colors.light_foreground; font.pixelSize: theme.fontSize-1 }
-                            IconButton { symbol: "up"; label: qsTr("Move up"); enabled: row.index > 0; onClicked: backend.move(row.index,row.index-1) }
-                            IconButton { symbol: "down"; label: qsTr("Move down"); enabled: row.index+1 < backend.playlist.length; onClicked: backend.move(row.index,row.index+1) }
-                            IconButton { symbol: "remove"; label: qsTr("Remove from playlist"); onClicked: backend.remove(row.index) }
+                        }
+                    }
+                    BeamSlider {
+                        Layout.fillWidth: true; leftPadding: 7; rightPadding: 7
+                        from: 0; to: Math.max(1,backend.cueItem.duration || 0); value: backend.cueItem.start || 0
+                        enabled: backend.cueIndex >= 0 && backend.cueItem.duration > 0
+                        Accessible.name: qsTr("Private cue position"); onMoved: backend.setCueSetting("start",value)
+                    }
+                }
+
+                ColumnLayout {
+                    id: takeColumn
+                    Layout.preferredWidth: 76; Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 34 + stage.wellHeight / 2 - 30
+                    spacing: 6
+                    IconButton {
+                        id: takeButton
+                        Layout.alignment: Qt.AlignHCenter
+                        symbol: "take"; accentFill: true; size: 44
+                        label: qsTr("Play cue")
+                        enabled: backend.cueIndex >= 0 && !backend.cueItem.missing
+                        onClicked: win.take(cue.well, backend.cueIndex)
+                    }
+                    Label {
+                        Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
+                        text: qsTr("Play cue"); font.pixelSize: win.small; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                        color: takeButton.enabled ? theme.colors.foreground : theme.colors.light_foreground
+                        opacity: takeButton.enabled ? 1 : .6
+                    }
+                }
+
+                MonitorWell {
+                    id: output
+                    Layout.fillWidth: true; Layout.preferredWidth: stage.column; Layout.alignment: Qt.AlignTop
+                    wellHeight: stage.wellHeight
+                    label: qsTr("Output")
+                    detail: backend.localOutput ? backend.screen
+                          : backend.receivers.map(d => d.id).indexOf(backend.receiver) >= 0
+                            ? backend.receivers[backend.receivers.map(d => d.id).indexOf(backend.receiver)].label : ""
+                    live: backend.projecting && backend.ready && (backend.mediaActive || backend.testing) && !backend.blackout
+                    blackout: backend.blackout
+                    source: !backend.projecting || backend.blackout ? ""
+                          : !backend.mediaActive && !backend.testing ? (backend.placeholder.length ? "file://"+backend.placeholder : "")
+                          : ""
+                    view.source: backend.previewEnabled ? backend.liveView.path : ""
+                    view.serial: backend.liveView.serial
+                    view.start: backend.liveView.start
+                    view.subtitle: backend.liveView.subtitle
+                    view.aspect: backend.liveView.aspect
+                    view.playing: backend.playing
+                    view.speed: backend.speed
+                    view.position: backend.mediaActive && backend.duration > 0 ? backend.position : -1
+                    badge: backend.projecting && !backend.blackout ? backend.outputState : ""
+                    progress: backend.mediaActive && backend.duration > 0 ? backend.position / backend.duration : -1
+                    slateTitle: backend.blackout ? "" : backend.mediaActive ? win.titleAt(backend.current) : backend.outputState
+                    slateDetail: !backend.projecting
+                                 ? (backend.localOutput ? qsTr("Start projection to open the output.")
+                                    : qsTr("Same local network required. Preparing a cue stays private; switching videos may take a moment."))
+                               : backend.mediaActive ? (!backend.localOutput ? "" : !backend.previewEnabled ? qsTr("Turn on Preview to see it here.") : view.failed ? qsTr("Preview unavailable for this file") : qsTr("Loading preview…"))
+                               : backend.localOutput ? (backend.placeholder.length ? backend.placeholder.split("/").pop() : qsTr("Black screen")) : ""
+                    tools: [
+                        BeamButton {
+                            visible: backend.localOutput; text: qsTr("Blackout"); danger: true
+                            checkable: true; checked: backend.blackout; enabled: backend.projecting
+                            implicitHeight: 26; font.pixelSize: win.small; bordered: !checked
+                            onClicked: backend.blackout = !backend.blackout
+                        }
+                    ]
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.preferredHeight: 28; spacing: 8
+                        Label {
+                            text: win.titleAt(backend.current); Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
+                            font.weight: Font.DemiBold
+                            color: backend.mediaActive ? theme.colors.foreground : theme.colors.light_foreground
+                        }
+                        Label {
+                            // Signed remaining time only while something plays; idle has nothing to count down.
+                            text: backend.mediaActive && backend.duration > 0 ? "−" + backend.clock(Math.max(0, backend.duration-backend.position)) : ""
+                            color: theme.colors.light_foreground; font.features: { "tnum": 1 }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        Label { text: backend.clock(timeline.pressed ? timeline.value : backend.position); color: theme.colors.light_foreground; font.features: { "tnum": 1 } }
+                        BeamSlider {
+                            id: timeline; accent: true; Layout.fillWidth: true
+                            from: 0; to: Math.max(1,backend.duration); value: backend.position
+                            enabled: backend.mediaActive && backend.duration > 0
+                            Accessible.name: qsTr("Playback position"); onPressedChanged: if (!pressed) backend.seek(value)
                         }
                     }
                 }
-                Column {
-                    anchors.centerIn: parent; spacing: 8; visible: backend.playlist.length === 0
-                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Your next screening starts here"); font.pixelSize: theme.fontSize+1 }
-                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Drop local videos here, or choose Add media."); color: theme.colors.light_foreground }
-                }
-                DropArea { anchors.fill: parent; onDropped: drop => { if (drop.hasUrls) { backend.addFiles(drop.urls); drop.acceptProposedAction() } } }
             }
+
+            // ---------------------------------------------------------- transport
             RowLayout {
-                Layout.fillWidth: true; spacing: 8
-                Label { text: backend.totalDuration; color: theme.colors.light_foreground; Layout.fillWidth: true; elide: Text.ElideRight }
-                BeamCheckBox { text: qsTr("Auto next"); checked: backend.continuous; onToggled: backend.continuous = checked }
-                BeamCheckBox { text: qsTr("Repeat"); checked: backend.repeat; onToggled: backend.repeat = checked }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Label { text: qsTr("Cue: %1").arg(win.titleAt(backend.cueIndex)); Layout.fillWidth: true; elide: Text.ElideRight; color: backend.cueItem.missing ? theme.colors.red : theme.colors.foreground }
-                Label { text: qsTr("Start") }
-                TextField {
-                    objectName: "cueStart"; implicitWidth: 65; implicitHeight: 28; padding: 5
-                    text: backend.cueItem.start !== undefined ? Number(backend.cueItem.start).toFixed(1) : "0.0"
-                    color: theme.colors.foreground; font: win.font; selectByMouse: true
-                    validator: DoubleValidator { bottom: 0; locale: "C" }
-                    Accessible.name: qsTr("Cue start in seconds")
-                    onEditingFinished: backend.setCueSetting("start",Number(text))
-                    background: Rectangle { color: Qt.alpha(theme.colors.foreground,.04); border.color: Qt.alpha(theme.colors.foreground,.4) }
-                }
-                BeamButton { text: qsTr("Play cue"); highlighted: true; enabled: backend.cueIndex >= 0 && !backend.cueItem.missing; onClicked: backend.playCue() }
-            }
-            BeamSlider {
-                Layout.fillWidth: true; from: 0; to: Math.max(1,backend.cueItem.duration || 0); value: backend.cueItem.start || 0
-                enabled: backend.cueIndex >= 0 && backend.cueItem.duration > 0
-                Accessible.name: qsTr("Private cue position"); onMoved: backend.setCueSetting("start",value)
-            }
-            RowLayout {
-                visible: backend.previewEnabled; Layout.fillWidth: true
-                Label { text: qsTr("Output preview"); color: theme.colors.light_foreground; Layout.fillWidth: true }
-                BeamComboBox {
-                    objectName: "previewMode"; implicitWidth: 240
-                    model: [qsTr("Low · 1–2 fps"), qsTr("Smooth · up to 12 fps")]
-                    currentIndex: backend.previewMode === "smooth" ? 1 : 0
-                    Accessible.name: qsTr("Output preview refresh rate")
-                    onActivated: backend.previewMode = currentIndex === 1 ? "smooth" : "low"
-                }
-            }
-            RowLayout {
-                visible: backend.previewEnabled; Layout.fillWidth: true; Layout.preferredHeight: visible ? 140 : 0; Layout.maximumHeight: 140; spacing: 8
-                Rectangle {
-                    Layout.fillWidth: true; Layout.fillHeight: true; color: "black"
-                    Image {
-                        anchors.fill: parent; anchors.margins: 2; fillMode: Image.PreserveAspectFit; cache: false; sourceSize: Qt.size(640,360)
-                        source: !backend.projecting || backend.blackout ? "" : !backend.mediaActive && !backend.testing ? (backend.placeholder.length ? "file://"+backend.placeholder : "") : backend.livePreview
-                    }
-                    Label { anchors.top: parent.top; anchors.left: parent.left; padding: 5; text: qsTr("Output · %1").arg(backend.outputState); color: "white"; background: Rectangle { color: "#cc000000" } }
-                    Label { anchors.centerIn: parent; width: parent.width-16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; text: backend.projecting && backend.mediaActive && !backend.blackout && !backend.livePreview.length ? backend.previewMessage : ""; color: "white" }
-                }
-                Rectangle {
-                    Layout.fillWidth: true; Layout.fillHeight: true; color: "black"
-                    Image { anchors.fill: parent; anchors.margins: 2; fillMode: Image.PreserveAspectFit; cache: false; source: backend.cuePreview }
-                    Label { anchors.top: parent.top; anchors.left: parent.left; padding: 5; text: qsTr("Private cue · %1").arg(backend.clock(backend.cueItem.start || 0)); color: "white"; background: Rectangle { color: "#cc000000" } }
-                    Label { anchors.centerIn: parent; visible: !backend.cuePreview.length; text: qsTr("Cue frame unavailable / loading"); color: "white"; width: parent.width-16; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
-                }
-            }
-            Rectangle { Layout.fillWidth: true; height: 1; color: Qt.alpha(theme.colors.foreground,.12) }
-            RowLayout {
-                Layout.fillWidth: true
-                Label { text: qsTr("Live: %1").arg(win.titleAt(backend.current)); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
-                Label { text: backend.outputState; color: backend.blackout ? theme.colors.red : theme.colors.light_foreground }
-                BeamComboBox {
-                    visible: backend.localOutput; model: ["0.5×","0.75×","1×","1.25×","1.5×","2×"]; property var speeds: [.5,.75,1,1.25,1.5,2]
-                    currentIndex: speeds.indexOf(backend.speed); implicitWidth: 78; Accessible.name: qsTr("Playback speed"); onActivated: backend.speed = speeds[currentIndex]
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 8
-                Label { text: backend.clock(timeline.pressed ? timeline.value : backend.position); color: theme.colors.light_foreground }
-                BeamSlider { id: timeline; Layout.fillWidth: true; from: 0; to: Math.max(1,backend.duration); value: backend.position; enabled: backend.mediaActive && backend.duration > 0; Accessible.name: qsTr("Playback position"); onPressedChanged: if (!pressed) backend.seek(value) }
-                Label { text: backend.clock(backend.duration-backend.position) + " / " + backend.clock(backend.duration); color: theme.colors.light_foreground }
-            }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 8
+                Layout.fillWidth: true; Layout.leftMargin: 14; Layout.rightMargin: 18; Layout.topMargin: 6; Layout.bottomMargin: 8
+                spacing: 6
                 IconButton { symbol: "previous"; label: qsTr("Previous video"); enabled: backend.playlist.length > 0; onClicked: backend.previous() }
-                IconButton { symbol: backend.playing ? "pause" : "play"; label: backend.playing ? qsTr("Pause") : qsTr("Play"); highlighted: true; enabled: backend.playlist.length > 0; onClicked: backend.togglePause() }
+                IconButton {
+                    symbol: backend.playing ? "pause" : "play"; filled: true; size: 40
+                    label: backend.playing ? qsTr("Pause") : qsTr("Play"); enabled: backend.playlist.length > 0
+                    onClicked: backend.togglePause()
+                }
                 IconButton { symbol: "next"; label: qsTr("Next video"); enabled: backend.playlist.length > 0; onClicked: backend.next() }
                 IconButton { symbol: "stop"; label: backend.localOutput ? qsTr("Stop to standby") : qsTr("Stop"); enabled: backend.mediaActive || backend.testing; onClicked: backend.stop() }
                 Item { Layout.fillWidth: true }
+                BeamComboBox {
+                    visible: backend.localOutput; quiet: true
+                    model: ["0.5×","0.75×","1×","1.25×","1.5×","2×"]; property var speeds: [.5,.75,1,1.25,1.5,2]
+                    currentIndex: speeds.indexOf(backend.speed); implicitWidth: 80; Accessible.name: qsTr("Playback speed")
+                    onActivated: backend.speed = speeds[currentIndex]
+                }
                 // Fixed-volume receivers are adjusted with the TV remote; Beam sends nothing.
                 IconButton { symbol: backend.muted ? "muted" : "volume"; label: backend.volumeFixed ? qsTr("Volume is set with the TV remote") : backend.muted ? qsTr("Unmute") : qsTr("Mute"); enabled: !backend.volumeFixed; onClicked: backend.muted = !backend.muted }
-                BeamSlider { objectName: "masterVolume"; from: 0; to: 100; value: backend.volume; enabled: !backend.volumeFixed; Layout.preferredWidth: 100; Accessible.name: qsTr("Master volume"); onMoved: backend.volume = Math.round(value) }
-                Label { text: backend.volumeFixed ? qsTr("TV") : (translator.language, backend.volume.toLocaleString(Qt.locale(),'f',0)) + "%"; Layout.preferredWidth: 42; color: theme.colors.light_foreground }
+                BeamSlider { objectName: "masterVolume"; from: 0; to: 100; value: backend.volume; enabled: !backend.volumeFixed; Layout.preferredWidth: 110; Accessible.name: qsTr("Master volume"); onMoved: backend.volume = Math.round(value) }
+                Label { text: backend.volumeFixed ? qsTr("TV") : (translator.language, backend.volume.toLocaleString(Qt.locale(),'f',0)) + "%"; Layout.preferredWidth: 40; color: theme.colors.light_foreground; font.features: { "tnum": 1 } }
+            }
+            Rule {}
+
+            // ---------------------------------------------------------- playlist
+            RowLayout {
+                Layout.fillWidth: true; Layout.preferredHeight: 44; Layout.leftMargin: 18; Layout.rightMargin: 14; spacing: 8
+                SectionLabel { text: qsTr("Playlist") }
+                Label { text: backend.playlistName + (backend.dirty ? " *" : ""); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: implicitWidth; Layout.fillWidth: true }
+                Label { text: backend.totalDuration; color: theme.colors.light_foreground; Layout.minimumWidth: implicitWidth; font.features: { "tnum": 1 } }
+                Item { Layout.fillWidth: true }
+                BeamButton {
+                    visible: !backend.localOutput && win.castPending(); bordered: true
+                    text: qsTr("Prepare all"); Accessible.name: qsTr("Prepare all for Chromecast")
+                    onClicked: backend.prepareAllForCast()
+                }
+                BeamButton { text: qsTr("Open…"); onClicked: win.openPlaylist() }
+                BeamButton { text: qsTr("Save…"); onClicked: backend.choosePlaylist("save") }
+                BeamButton { text: qsTr("Add media…"); bordered: true; onClicked: backend.chooseFiles() }
+            }
+            Item {
+                Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 96
+                ListView {
+                    id: queue; objectName: "queue"
+                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; clip: true
+                    // Held still during a drag: news about a file (its probe, its Chromecast
+                    // copy) would rebuild the rows and drop the one in hand.
+                    property var rows: []
+                    Binding on rows { when: !queue.dragging; value: backend.playlist; restoreMode: Binding.RestoreNone }
+                    function sameRows() { const now = backend.playlist; return rows.length === now.length && now.every((item, i) => item.id === rows[i].id) }
+                    model: rows; currentIndex: backend.cueIndex
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    // The id of a row the operator just moved; it stays lit until it has been seen.
+                    property string litId: ""
+                    add: Transition { ParallelAnimation {
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 240 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut }
+                        NumberAnimation { property: "x"; from: 16; to: 0; duration: 240 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } } }
+                    displaced: Transition { NumberAnimation { properties: "x,y"; duration: 240 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+                    move: Transition { NumberAnimation { properties: "x,y"; duration: 240 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+                    // Reordering by hand. The row follows the pointer, the others make room, and
+                    // nothing is committed until it is dropped; Escape puts it back.
+                    property int dragFrom: -1
+                    property int dragTo: -1
+                    property real dragPointer: 0
+                    property real dragGrab: 0
+                    property bool settling: false
+                    readonly property bool dragging: dragFrom >= 0
+                    readonly property real dragTop: Math.max(0, Math.min((count - 1) * win.rowHeight, dragPointer + contentY - dragGrab))
+                    // Rows must outlive scrolling, or a long drag would lose its own.
+                    cacheBuffer: dragging ? Math.max(320, count * win.rowHeight) : 320
+                    onDragTopChanged: if (dragging && !settling) dragTo = Math.round(dragTop / win.rowHeight)
+                    function startDrag(from, grab, pointer) {
+                        settling = false; dragGrab = grab; dragPointer = pointer
+                        dragFrom = from; dragTo = Math.round(dragTop / win.rowHeight)
+                    }
+                    function cancelDrag() {
+                        const at = contentY
+                        settleTimer.stop(); dragFrom = -1; dragTo = -1; settling = false
+                        contentY = Math.max(0, Math.min(at, Math.max(0, contentHeight - height)))
+                    }
+                    function dropDrag() {
+                        if (!dragging || settling) return
+                        settling = true
+                        if (win.motion) settleTimer.restart(); else commitDrag()
+                    }
+                    function commitDrag() { const from = dragFrom, to = dragTo; cancelDrag(); moveRow(from, to) }
+                    Timer { id: settleTimer; interval: 130; onTriggered: queue.commitDrag() }
+                    Timer {
+                        // Holding a row near an edge scrolls a long playlist.
+                        running: queue.dragging && !queue.settling; interval: 16; repeat: true
+                        onTriggered: {
+                            const edge = 30, y = queue.dragPointer
+                            const step = y < edge ? -Math.min(9, (edge - y) / 3) : y > queue.height - edge ? Math.min(9, (y - queue.height + edge) / 3) : 0
+                            if (step) queue.contentY = Math.max(0, Math.min(Math.max(0, queue.contentHeight - queue.height), queue.contentY + step))
+                        }
+                    }
+                    // Rows added, removed or moved elsewhere: the drag no longer means anything.
+                    Connections { target: backend; function onPlaylistChanged() { if (queue.dragging && !queue.sameRows()) queue.cancelDrag() } }
+                    function moveRow(from, to) {
+                        if (from === to || from < 0 || to < 0) return
+                        litId = backend.playlist[from].id || ""
+                        litTimer.restart()
+                        const at = contentY
+                        backend.move(from, to)
+                        contentY = Math.max(0, Math.min(at, Math.max(0, contentHeight - height)))
+                    }
+                    Timer { id: litTimer; interval: 2600; onTriggered: queue.litId = "" }
+                    delegate: Item {
+                        id: row; required property int index; required property var modelData
+                        width: queue.width; height: win.rowHeight
+                        readonly property bool cued: index === backend.cueIndex
+                        readonly property bool isLive: backend.mediaActive && index === backend.current
+                        readonly property bool lit: queue.litId.length > 0 && modelData.id === queue.litId
+                        readonly property bool dragged: index === queue.dragFrom
+                        readonly property real makeRoom: !queue.dragging || dragged ? 0
+                            : index > queue.dragFrom && index <= queue.dragTo ? -win.rowHeight
+                            : index < queue.dragFrom && index >= queue.dragTo ? win.rowHeight : 0
+                        z: dragged ? 2 : 0
+                        transform: [
+                            Translate {
+                                y: row.makeRoom
+                                Behavior on y { enabled: queue.dragging; NumberAnimation { duration: 160 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+                            },
+                            Translate {
+                                y: !row.dragged ? 0 : (queue.settling ? queue.dragTo * win.rowHeight : queue.dragTop) - row.index * win.rowHeight
+                                Behavior on y { enabled: queue.settling; NumberAnimation { duration: 120 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+                            }
+                        ]
+                        Rectangle {
+                            // The lifted row is solid, so it reads as above the others.
+                            anchors.fill: parent; visible: row.dragged; radius: Math.min(4, theme.radius)
+                            color: theme.colors.background; border.width: 2; border.color: theme.accent
+                        }
+                        HoverHandler { id: rowHover; onHoveredChanged: if (hovered && row.lit) queue.litId = "" }
+                        Rectangle {
+                            anchors.fill: parent; radius: Math.min(4, theme.radius)
+                            color: row.cued ? Qt.alpha(theme.accent, .16) : row.lit ? Qt.alpha(theme.colors.yellow || theme.accent, .18)
+                                 : rowHover.hovered ? Qt.alpha(theme.colors.foreground, .06) : "transparent"
+                            Behavior on color { ColorAnimation { duration: (row.lit ? 120 : 600) * win.motion } }
+                        }
+                        Rectangle {
+                            // A thin full-width track under the row that is on air, filling as it plays.
+                            visible: row.isLive
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                            anchors.leftMargin: 36; anchors.rightMargin: 8; height: 2
+                            color: Qt.alpha(theme.colors.foreground, .12)
+                            Rectangle {
+                                height: parent.height; color: theme.accent
+                                width: parent.width * (backend.duration > 0 ? Math.min(1, backend.position / backend.duration) : 0)
+                                x: LayoutMirroring.enabled ? parent.width - width : 0
+                                Behavior on width { NumberAnimation { duration: 240 * win.motion } }
+                            }
+                        }
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 4; anchors.rightMargin: 4; spacing: 6
+                            Item {
+                                implicitWidth: 26; Layout.fillHeight: true
+                                Text {
+                                    anchors.centerIn: parent; text: String(row.index+1); font: win.font
+                                    visible: !grip.visible
+                                    color: row.isLive ? theme.accent : theme.colors.light_foreground
+                                }
+                                Grid {
+                                    // Pointing at a row turns its number into a grip.
+                                    id: grip; anchors.centerIn: parent; columns: 2; spacing: 3
+                                    visible: row.dragged || (rowHover.hovered && !queue.dragging && queue.count > 1)
+                                    Repeater { model: 6; Rectangle { width: 3; height: 3; radius: 1.5; color: row.dragged ? theme.accent : theme.colors.light_foreground } }
+                                }
+                                RowDrag { objectName: "reorder"+row.index; row: row; cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor; Accessible.name: qsTr("Drag to reorder") }
+                            }
+                            IconButton {
+                                id: rowPlay
+                                symbol: "play"; label: qsTr("Play this video"); highlighted: row.isLive
+                                onClicked: win.take(row, row.index)
+                            }
+                            Item {
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                ColumnLayout {
+                                    anchors.fill: parent; anchors.topMargin: 5; anchors.bottomMargin: 5; spacing: 1
+                                    Label {
+                                        text: row.modelData.title; elide: Text.ElideRight; textFormat: Text.PlainText; Layout.fillWidth: true
+                                        font.weight: row.isLive || row.cued ? Font.DemiBold : Font.Normal
+                                        color: row.modelData.missing ? theme.colors.red : theme.colors.foreground
+                                    }
+                                    Label {
+                                        objectName: "castNote"+row.index
+                                        text: row.modelData.missing ? qsTr("File missing · Relink in settings") : win.castNote(row.modelData) || row.modelData.path
+                                        elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: win.small
+                                        color: !row.modelData.missing && row.modelData.castStatus === "failed" && !backend.localOutput ? theme.colors.red : theme.colors.light_foreground
+                                    }
+                                }
+                                RowDrag { objectName: "cueRow"+row.index; row: row; cursorShape: row.dragged ? Qt.ClosedHandCursor : Qt.ArrowCursor; onTapped: backend.cue(row.index) }
+                            }
+                            BeamButton {
+                                // Chromecast copies are made on request, one at a time; nothing
+                                // needs to play first. While queued or converting this cancels.
+                                objectName: "prepareRow"+row.index
+                                readonly property bool busy: ["queued","preparing"].includes(row.modelData.castStatus)
+                                visible: !row.modelData.missing
+                                         && (busy || !backend.localOutput && ["needed","failed"].includes(row.modelData.castStatus))
+                                text: busy ? qsTr("Cancel") : qsTr("Prepare")
+                                bordered: !busy; implicitHeight: 26; font.pixelSize: win.small
+                                Accessible.name: busy ? qsTr("Cancel preparing") : qsTr("Prepare for Chromecast")
+                                onClicked: busy ? backend.cancelCastPrep(row.index) : backend.prepareForCast(row.index)
+                            }
+                            Label { text: backend.clock(row.modelData.duration); color: theme.colors.light_foreground; font.pixelSize: win.small; font.features: { "tnum": 1 } }
+                            Row {
+                                // Row actions recede until the row is pointed at or cued.
+                                opacity: rowHover.hovered || row.cued ? 1 : .45
+                                Behavior on opacity { NumberAnimation { duration: 120 * win.motion } }
+                                IconButton { symbol: "up"; label: qsTr("Move up"); enabled: row.index > 0; onClicked: queue.moveRow(row.index,row.index-1) }
+                                IconButton { symbol: "down"; label: qsTr("Move down"); enabled: row.index+1 < backend.playlist.length; onClicked: queue.moveRow(row.index,row.index+1) }
+                                IconButton { symbol: "remove"; label: qsTr("Remove from playlist"); onClicked: backend.remove(row.index) }
+                            }
+                        }
+                    }
+                }
+                ColumnLayout {
+                    anchors.centerIn: parent; spacing: 8; visible: backend.playlist.length === 0
+                    width: Math.min(parent.width - 48, 420)
+                    Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: qsTr("Your next screening starts here"); font.pixelSize: win.titleSize; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+                    Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: qsTr("Drop local videos here, or choose Add media."); color: theme.colors.light_foreground; wrapMode: Text.WordWrap }
+                    BeamButton { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4; text: qsTr("Add media…"); highlighted: true; onClicked: backend.chooseFiles() }
+                }
+                Rectangle {
+                    // Drop target feedback: an accent outline while files hover.
+                    anchors.fill: parent; anchors.margins: 6; color: Qt.alpha(theme.accent, .06)
+                    border.width: 2; border.color: theme.accent; radius: Math.min(4, theme.radius)
+                    opacity: dropZone.containsDrag ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 140 * win.motion } }
+                }
+                DropArea { id: dropZone; anchors.fill: parent; onDropped: drop => { if (drop.hasUrls) { backend.addFiles(drop.urls); drop.acceptProposedAction() } } }
+            }
+            Rule {}
+            RowLayout {
+                Layout.fillWidth: true; Layout.preferredHeight: 40; Layout.leftMargin: 18; Layout.rightMargin: 14; spacing: 18
+                BeamCheckBox { text: qsTr("Auto next"); checked: backend.continuous; onToggled: backend.continuous = checked }
+                BeamCheckBox { text: qsTr("Repeat"); checked: backend.repeat; onToggled: backend.repeat = checked }
+                Item { Layout.fillWidth: true }
+                BeamButton {
+                    visible: backend.localOutput; Layout.maximumWidth: 280
+                    text: qsTr("Standby: %1").arg(backend.placeholder.length ? backend.placeholder.split("/").pop() : qsTr("Black screen"))
+                    font.pixelSize: win.small
+                    onClicked: settings.open()
+                }
+            }
+        }
+
+        // The Take ghost: a black card carrying the cue that flies into Output.
+        Rectangle {
+            id: ghost
+            property string title
+            property string frame
+            visible: ghostFly.running; color: "black"; radius: Math.min(4, theme.radius)
+            border.width: 2; border.color: theme.accent; clip: true
+            Image { anchors.fill: parent; anchors.margins: 2; fillMode: Image.PreserveAspectFit; source: ghost.frame; visible: ghost.frame.length > 0 }
+            Label {
+                anchors.centerIn: parent; width: parent.width - 24; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                visible: !ghost.frame.length; text: ghost.title; textFormat: Text.PlainText; color: "white"; font.weight: Font.DemiBold
+            }
+            ParallelAnimation {
+                id: ghostFly
+                property rect to
+                NumberAnimation { target: ghost; property: "x"; to: ghostFly.to.x; duration: 420; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut }
+                NumberAnimation { target: ghost; property: "y"; to: ghostFly.to.y; duration: 420; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut }
+                NumberAnimation { target: ghost; property: "width"; to: ghostFly.to.width; duration: 420; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut }
+                NumberAnimation { target: ghost; property: "height"; to: ghostFly.to.height; duration: 420; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut }
+                SequentialAnimation {
+                    PropertyAction { target: ghost; property: "opacity"; value: .95 }
+                    PauseAnimation { duration: 300 }
+                    NumberAnimation { target: ghost; property: "opacity"; to: 0; duration: 160 }
+                }
             }
         }
     }
+
     // Settings drawer building blocks: a divided section with heading and optional
     // note, and a muted field label for two-column forms.
     component SettingsSection: ColumnLayout {
@@ -262,29 +664,32 @@ ApplicationWindow {
         property string note
         property bool divided: true
         Layout.fillWidth: true; spacing: 8
-        Rectangle { visible: section.divided; Layout.fillWidth: true; Layout.bottomMargin: 10; implicitHeight: 1; color: Qt.alpha(theme.colors.foreground,.12) }
-        Label { text: section.title; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+        Rectangle { visible: section.divided; Layout.fillWidth: true; Layout.bottomMargin: 10; implicitHeight: 1; color: win.rule }
+        SectionLabel { text: section.title; Layout.fillWidth: true; elide: Text.ElideRight }
         Label {
             visible: section.note.length > 0; text: section.note; Layout.fillWidth: true; Layout.bottomMargin: 2
-            wrapMode: Text.WordWrap; color: theme.colors.light_foreground; font.pixelSize: theme.fontSize-1; lineHeight: 1.15
+            wrapMode: Text.WordWrap; color: theme.colors.light_foreground; font.pixelSize: win.small; lineHeight: 1.15
         }
     }
     component FieldLabel: Label { color: theme.colors.light_foreground; Layout.alignment: Qt.AlignVCenter; Layout.rightMargin: 4 }
     Drawer {
-        id: settings; objectName: "settings"; edge: Qt.RightEdge; width: Math.min(440,win.width-40); height: win.height; padding: 16; leftPadding: 20; rightPadding: 16; topPadding: 14; bottomPadding: 16
+        id: settings; objectName: "settings"; edge: Qt.RightEdge; width: Math.min(440,win.width-40); height: win.height
+        padding: 16; leftPadding: 20; rightPadding: 16; topPadding: 10; bottomPadding: 16
         background: Rectangle {
             color: theme.colors.background
-            Rectangle { width: 1; height: parent.height; color: Qt.alpha(theme.colors.foreground,.24) }
+            Rectangle { width: 1; height: parent.height; color: Qt.alpha(theme.colors.foreground,.2) }
         }
         Overlay.modal: Rectangle { color: win.modalScrim }
+        enter: Transition { NumberAnimation { property: "position"; to: 1; duration: 260 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+        exit: Transition { NumberAnimation { property: "position"; to: 0; duration: 180 * win.motion; easing.type: Easing.OutCubic } }
         contentItem: ColumnLayout {
             spacing: 0
             RowLayout {
-                Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 8
-                Label { text: qsTr("Settings"); font.pixelSize: theme.fontSize+2; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
-                BeamButton { flat: true; text: qsTr("Close"); onClicked: settings.close() }
+                Layout.fillWidth: true; Layout.preferredHeight: 42; Layout.bottomMargin: 2; spacing: 8
+                Label { text: qsTr("Settings"); font.pixelSize: win.heading; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                BeamButton { text: qsTr("Close"); onClicked: settings.close() }
             }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Qt.alpha(theme.colors.foreground,.12) }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.rule }
             ScrollView {
                 id: settingsScroll; objectName: "settingsScroll"; clip: true; contentWidth: availableWidth
                 Layout.fillWidth: true; Layout.fillHeight: true
@@ -296,11 +701,11 @@ ApplicationWindow {
                         title: qsTr("Private cue settings")
                         note: qsTr("Applied on the next Play cue. Live playback is unchanged.")
                         Rectangle {
-                            // Mirrors the playlist's selected-row colour so it is clear which cue is being edited.
-                            Layout.fillWidth: true; implicitHeight: 32
-                            color: backend.cueIndex >= 0 ? theme.colors.selection : Qt.alpha(theme.colors.foreground,.04)
+                            // Mirrors the playlist's cued-row colour so it is clear which cue is being edited.
+                            Layout.fillWidth: true; implicitHeight: 34; radius: Math.min(4, theme.radius)
+                            color: backend.cueIndex >= 0 ? Qt.alpha(theme.accent, .16) : Qt.alpha(theme.colors.foreground,.04)
                             Label {
-                                anchors.fill: parent; leftPadding: 10; rightPadding: 10; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                                anchors.fill: parent; leftPadding: 10; rightPadding: 10; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText
                                 text: backend.cueIndex >= 0 ? String(backend.cueIndex+1) + "  " + win.titleAt(backend.cueIndex) : win.titleAt(backend.cueIndex)
                                 font.weight: backend.cueIndex >= 0 ? Font.DemiBold : Font.Normal
                                 color: backend.cueItem.missing ? theme.colors.red : backend.cueIndex >= 0 ? theme.colors.foreground : theme.colors.light_foreground
@@ -338,18 +743,18 @@ ApplicationWindow {
                         Label {
                             visible: !backend.localOutput; Layout.fillWidth: true; wrapMode: Text.WordWrap
                             text: qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen.") + (backend.cueItem.castStatus && !["ok","unknown"].includes(backend.cueItem.castStatus) ? " " + qsTr("This video is converted to a Chromecast-ready copy before playing; the original is untouched.") : "") + (backend.volumeFixed ? " " + qsTr("This receiver’s volume is set with the TV remote.") : "")
-                            color: theme.colors.light_foreground; font.pixelSize: theme.fontSize-1
+                            color: theme.colors.light_foreground; font.pixelSize: win.small
                         }
                         Flow {
                             Layout.fillWidth: true; Layout.topMargin: 2; spacing: 8
                             BeamButton {
-                                objectName: "prepareCue"
+                                objectName: "prepareCue"; bordered: true
                                 visible: !backend.localOutput && ["needed","failed","queued","preparing"].includes(backend.cueItem.castStatus)
                                 text: ["queued","preparing"].includes(backend.cueItem.castStatus) ? qsTr("Cancel preparing") : qsTr("Prepare for Chromecast")
                                 onClicked: ["queued","preparing"].includes(backend.cueItem.castStatus) ? backend.cancelCastPrep(backend.cueIndex) : backend.prepareForCast(backend.cueIndex)
                             }
-                            BeamButton { text: qsTr("Relink cue…"); enabled: backend.cueIndex >= 0; onClicked: backend.choosePlaylist("relink") }
-                            BeamButton { text: qsTr("Reset cue settings"); enabled: backend.cueIndex >= 0; onClicked: backend.resetCueSettings() }
+                            BeamButton { text: qsTr("Relink cue…"); bordered: true; enabled: backend.cueIndex >= 0; onClicked: backend.choosePlaylist("relink") }
+                            BeamButton { text: qsTr("Reset cue settings"); bordered: true; enabled: backend.cueIndex >= 0; onClicked: backend.resetCueSettings() }
                         }
                     }
 
@@ -363,7 +768,7 @@ ApplicationWindow {
                                 displayText: backend.audioDeviceAvailable ? currentText : qsTr("Unavailable: %1").arg(backend.audioDevice)
                                 Accessible.name: qsTr("Audio output device"); onActivated: backend.audioDevice = backend.audioDevices[currentIndex].id
                             }
-                            BeamButton { text: qsTr("Refresh devices"); onClicked: backend.refreshAudioDevices() }
+                            BeamButton { text: qsTr("Refresh devices"); bordered: true; onClicked: backend.refreshAudioDevices() }
                         }
                         BeamCheckBox { text: qsTr("Audio continues during blackout"); checked: backend.blackoutAudio; onToggled: backend.blackoutAudio = checked }
                     }
@@ -373,8 +778,8 @@ ApplicationWindow {
                         note: qsTr("Connect the intended display, choose its connector, then Start projection. Display loss closes output; reconnect and restart explicitly.")
                         Flow {
                             Layout.fillWidth: true; spacing: 8
-                            BeamButton { text: qsTr("Identify displays"); onClicked: backend.identifyDisplays() }
-                            BeamButton { text: backend.testing ? qsTr("Return to standby") : qsTr("Test pattern"); enabled: backend.ready && !backend.mediaActive; onClicked: backend.testing ? backend.stop() : backend.testPattern() }
+                            BeamButton { text: qsTr("Identify displays"); bordered: true; onClicked: backend.identifyDisplays() }
+                            BeamButton { text: backend.testing ? qsTr("Return to standby") : qsTr("Test pattern"); bordered: true; enabled: backend.ready && !backend.mediaActive; onClicked: backend.testing ? backend.stop() : backend.testPattern() }
                         }
                     }
 
@@ -384,7 +789,7 @@ ApplicationWindow {
                             Layout.fillWidth: true; spacing: 10
                             Rectangle {
                                 // What the audience sees between videos.
-                                implicitWidth: 64; implicitHeight: 36; color: "black"
+                                implicitWidth: 64; implicitHeight: 36; color: "black"; radius: Math.min(3, theme.radius)
                                 border.width: 1; border.color: Qt.alpha(theme.colors.foreground,.24)
                                 Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(128,72); source: backend.placeholder.length ? "file://"+backend.placeholder : "" }
                             }
@@ -392,8 +797,8 @@ ApplicationWindow {
                         }
                         Flow {
                             Layout.fillWidth: true; spacing: 8
-                            BeamButton { text: qsTr("Choose image…"); onClicked: backend.chooseFiles(true) }
-                            BeamButton { text: qsTr("Use black"); visible: backend.placeholder.length > 0; onClicked: backend.clearPlaceholder() }
+                            BeamButton { text: qsTr("Choose image…"); bordered: true; onClicked: backend.chooseFiles(true) }
+                            BeamButton { text: qsTr("Use black"); bordered: true; visible: backend.placeholder.length > 0; onClicked: backend.clearPlaceholder() }
                         }
                     }
 
@@ -401,36 +806,74 @@ ApplicationWindow {
                         title: qsTr("Playlist")
                         Flow {
                             Layout.fillWidth: true; spacing: 8
-                            BeamButton { text: qsTr("Import M3U…"); onClicked: win.openPlaylist() }
-                            BeamButton { text: qsTr("Export M3U…"); onClicked: backend.choosePlaylist("export") }
-                            BeamButton { text: qsTr("Shuffle"); onClicked: backend.shuffle() }
-                            BeamButton { visible: !backend.localOutput; text: qsTr("Prepare all for Chromecast"); enabled: win.castPending(); onClicked: backend.prepareAllForCast() }
+                            BeamButton { text: qsTr("Import M3U…"); bordered: true; onClicked: win.openPlaylist() }
+                            BeamButton { text: qsTr("Export M3U…"); bordered: true; onClicked: backend.choosePlaylist("export") }
+                            BeamButton { text: qsTr("Shuffle"); bordered: true; onClicked: backend.shuffle() }
+                            BeamButton { visible: !backend.localOutput; bordered: true; text: qsTr("Prepare all for Chromecast"); enabled: win.castPending(); onClicked: backend.prepareAllForCast() }
                         }
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true; Layout.bottomMargin: 8; spacing: 10
-                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Qt.alpha(theme.colors.foreground,.12) }
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.rule }
                         BeamButton { text: qsTr("Keyboard shortcuts") + "  ?"; onClicked: help.open() }
                     }
                 }
             }
         }
     }
-    Popup {
-        Overlay.modal: Rectangle { color: win.modalScrim }
-        id: discard; anchors.centerIn: parent; width: Math.min(460,win.width-48); modal: true; focus: true; padding: 16
-        background: Rectangle { color: theme.colors.background; border.color: Qt.alpha(theme.colors.foreground,.4) }
-        ColumnLayout { anchors.fill: parent; Label { text: qsTr("Unsaved playlist changes"); font.weight: Font.DemiBold } Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Save first, or discard changes when opening another playlist.") } RowLayout { BeamButton { text: qsTr("Save…"); onClicked: { discard.close(); backend.choosePlaylist("save") } } BeamButton { text: qsTr("Discard and open…"); onClicked: { discard.close(); backend.choosePlaylist("open-discard") } } BeamButton { text: qsTr("Cancel"); onClicked: discard.close() } } }
+    ShellPopup {
+        id: discard; width: Math.min(460,win.width-48)
+        ColumnLayout {
+            anchors.fill: parent; spacing: 10
+            Label { text: qsTr("Unsaved playlist changes"); font.pixelSize: win.titleSize; font.weight: Font.DemiBold }
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.colors.light_foreground; text: qsTr("Save first, or discard changes when opening another playlist.") }
+            RowLayout {
+                Layout.topMargin: 6; spacing: 8
+                BeamButton { text: qsTr("Save…"); highlighted: true; onClicked: { discard.close(); backend.choosePlaylist("save") } }
+                BeamButton { text: qsTr("Discard and open…"); bordered: true; onClicked: { discard.close(); backend.choosePlaylist("open-discard") } }
+                BeamButton { text: qsTr("Cancel"); onClicked: discard.close() }
+            }
+        }
     }
-    Popup {
-        Overlay.modal: Rectangle { color: win.modalScrim }
-        id: help; objectName: "shortcuts"; anchors.centerIn: parent; width: Math.min(500,win.width-48); modal: true; focus: true; padding: 16
-        background: Rectangle { color: theme.colors.background; border.color: Qt.alpha(theme.colors.foreground,.4) }
-        ColumnLayout { anchors.fill: parent; spacing: 8
-            Label { text: qsTr("Keyboard shortcuts"); font.pixelSize: theme.fontSize+2 }
-            Label { text: qsTr("Space    Play / pause\nB    Toggle blackout\nS / Esc    Stop to standby\nLeft / Right    Seek 5 seconds\nCtrl + Left / Right    Previous / next\nM    Mute / unmute\nCtrl + O    Add media\n?    Show shortcuts\nQ    Quit and close output"); lineHeight: 1.6 }
-            BeamButton { text: qsTr("Close"); onClicked: help.close() }
+    ShellPopup {
+        id: help; objectName: "shortcuts"; width: Math.min(500,win.width-48)
+        ColumnLayout { anchors.fill: parent; spacing: 10
+            Label { text: qsTr("Keyboard shortcuts"); font.pixelSize: win.heading; font.weight: Font.DemiBold }
+            ColumnLayout {
+                // Shell key/value grammar: keys in keycaps on an aligned column, actions beside them.
+                Layout.fillWidth: true; Layout.topMargin: 4; spacing: 6
+                Repeater {
+                    model: [
+                        [qsTr("Space"), qsTr("Play / pause")], ["B", qsTr("Toggle blackout")],
+                        ["S / Esc", qsTr("Stop to standby")], [qsTr("Left / Right"), qsTr("Seek 5 seconds")],
+                        [qsTr("Ctrl + Left / Right"), qsTr("Previous / next")], ["M", qsTr("Mute / unmute")],
+                        ["Ctrl + O", qsTr("Add media")], ["?", qsTr("Show shortcuts")], ["Q", qsTr("Quit and close output")]
+                    ]
+                    delegate: Item {
+                        id: shortcutRow
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true; implicitHeight: 26
+                        RowLayout {
+                            anchors.fill: parent; spacing: 14
+                            Item {
+                                Layout.preferredWidth: keyMetrics.advanceWidth + 16; Layout.fillHeight: true
+                                Label {
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                    text: shortcutRow.modelData[0]; font.weight: Font.DemiBold; font.pixelSize: win.small
+                                    leftPadding: 7; rightPadding: 7; topPadding: 3; bottomPadding: 3
+                                    background: Rectangle { color: Qt.alpha(theme.colors.foreground, .08); radius: Math.min(4, theme.radius) }
+                                }
+                            }
+                            Label { text: shortcutRow.modelData[1]; color: theme.colors.light_foreground; Layout.fillWidth: true; elide: Text.ElideRight }
+                        }
+                    }
+                }
+            }
+            // Measures the widest keycap so every action starts on the same line.
+            TextMetrics { id: keyMetrics; font.family: "monospace"; font.pixelSize: win.small; font.weight: Font.DemiBold; text: qsTr("Ctrl + Left / Right") }
+            BeamButton { text: qsTr("Close"); bordered: true; onClicked: help.close() }
         }
     }
 }

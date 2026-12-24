@@ -11,11 +11,11 @@ A compact Qt Quick controller for projecting mpv video fullscreen on a display y
 3. Click a row to prepare its cue, scrub the private cue position or enter a start time in seconds. **Play cue** switches the audience output. A row's play icon also starts that row explicitly.
 4. **Pause** holds the frame, **Stop** returns to standby, and **End projection** closes the output. EOF returns to standby unless **Auto next** is enabled. Repeat wraps the queue.
 
-Selecting or editing a cue never redirects live transport or MPRIS. Queue entries have independent IDs, even for duplicate paths; drag a row number to reorder, or use its move arrows. Missing files can be relinked in Settings.
+Selecting or editing a cue never redirects live transport or MPRIS. Queue entries have independent IDs, even for duplicate paths; drag a row anywhere to reorder it (the others make room, Escape cancels), or use its move arrows. Rows, monitors, media keys and Chromecast show the title stored in the file, falling back to the file name. Missing files can be relinked in Settings.
 
 ## Preview, blackout and presentation
 
-**Preview** shows the current output state and an independently labeled private cue image. The **Output preview** selector offers **Low** (every 700ms, about 1–2 fps) and **Smooth** (up to 12 fps). Low is the default; your choice is saved. Live frames are sampled from the audience mpv process, including the paused frame; this is a confidence monitor, not frame-accurate synchronization. Smooth uses more resources; only one capture is allowed in flight, so slower hardware reduces refresh rate rather than building a backlog. Captures use JPEG and bounded display decoding. Private frames are decoded once with ffmpeg and no audio. Hiding preview stops its timer and decoder. Capture errors show an unavailable state, never an old frame labeled live.
+**Preview** plays both monitors in real time, at the media's own frame rate. **Cue** shows the prepared photo or video at its start point; its play button rolls the cue privately, without sound, and never touches the audience. **Output** follows the audience player's clock: it plays the same item with the same position, speed, subtitles and aspect, and is pulled back if it drifts. Each monitor is a separate silent libmpv player inside the controller, so previewing does not take frames from the projection. Output is therefore a synchronized copy rather than a capture of the display; check the display itself for cabling or picture-setting problems. The last picture stays up until the next one is decoded; a file that cannot be shown says so. Preview is on at launch; switching it off stops both players.
 
 **Blackout** (`B`) masks the audience picture, including subtitles, while preserving playback position and playing/paused intent. Settings chooses whether audio continues. Master mute/volume changes made during blackout remain in effect afterward. Blackout stays engaged through Stop, EOF, Next and new cues until explicitly cleared; End projection clears it.
 
@@ -43,7 +43,7 @@ bin/install --user
 
 User installation puts the executable in `~/.local/bin/beam` and a launcher entry under `~/.local/share/applications/`. Open **Beam** with the Omarchy launcher. `bin/install` instead builds and installs a versioned Arch package with makepkg and administrator authentication. Re-run the same install command to update.
 
-Build: a C++17 compiler, make, Qt 6 base/declarative, Wayland and SVG packages. Runtime: mpv **0.38+**, ffmpeg (including ffprobe), and xdg-desktop-portal with a file chooser backend. Tests also use dbus-run-session, gdbus (glib2), and Python 3. Setup uses Python 3 and hyprctl. Arch releases use makepkg/fakeroot. No libmpv headers are needed.
+Build: a C++17 compiler, make, Qt 6 base/declarative, Wayland and SVG packages. Runtime: mpv **0.38+**, ffmpeg (including ffprobe), and xdg-desktop-portal with a file chooser backend. Tests also use dbus-run-session, gdbus (glib2), and Python 3. Setup uses Python 3 and hyprctl. Arch releases use makepkg/fakeroot. Building also needs pkg-config and the libmpv headers, which Arch ships in the mpv package.
 
 `beam check show.beam --json` checks a playlist without opening a window and returns 0 when all local media are readable. `beam convert show.m3u8 show.beam --json` converts playlists without a display (use a `.m3u8` output to export paths). Both return structured JSON and errors on stderr; conversion preserves missing entries for later relinking.
 
@@ -59,7 +59,7 @@ For Beam-only no-dimming and keep-awake rules on current Omarchy/Hyprland Lua:
 bin/install --setup-output
 ```
 
-This opt-in action backs up `~/.config/hypr/looknfeel.lua`, preserves unrelated settings, adds only the `^beam-output$` rule, and checks `hyprctl reload` / `configerrors`. Validation failure rolls back. Repeating it is safe. Ordinary installation does not change desktop configuration. The output's idle inhibitor remains active during pause/standby and ends when projection closes. Current rule syntax: [Hyprland window rules](https://wiki.hypr.land/configuring/core/rules/window-rules/).
+This opt-in action backs up `~/.config/hypr/looknfeel.lua`, preserves unrelated settings, adds only the `^beam-output$` rule, and checks `hyprctl reload` / `configerrors`. Validation failure rolls back. Repeating it is safe. Ordinary installation does not change desktop configuration. Projection itself keeps the desktop awake, including during pause and standby, until it is ended; the rule additionally prevents dimming. Current rule syntax: [Hyprland window rules](https://wiki.hypr.land/configuring/core/rules/window-rules/).
 
 The audience process has a private IPC socket, `--no-config`, no controls/OSD or keyboard bindings. Personal mpv scripts cannot affect the clean output. Original media are never modified.
 
@@ -99,8 +99,9 @@ Licensed under MIT. Theme/language infrastructure is adapted from Omarchy app te
 
 ## Wireless output: Chromecast (initial integration)
 
-Choose **Wireless · Chromecast** in the output selector, **Search**, select a
-receiver, then **Connect**. The receiver and computer must share a reachable local
+Choose **Wireless · Chromecast** in the output selector; Beam searches for
+receivers right away (and again at startup when it reopens in wireless mode), and
+**Search** looks again. Select a receiver, then **Connect**. The receiver and computer must share a reachable local
 network. **Play cue** sends only that video and its start position; choosing or
 editing the next cue stays private. Play/pause, seek, stop, master mute/volume,
 item volume, Auto next and Repeat use the receiver. Output type and receiver UUID
@@ -130,8 +131,16 @@ Disconnect revoke the URL. Active responses already being read may finish.
 Beam never transcodes during playback. MP4 files with H.264 (8-bit 4:2:0, up to
 1080p) and AAC/MP3 audio, and WebM with VP8 and Opus/Vorbis, are sent unchanged.
 Anything else is marked **Needs preparing for Chromecast** in the playlist.
-**Prepare for Chromecast** (or Prepare all, in Settings) makes a Chromecast-ready
-MP4 copy ahead of the screening: compatible streams are copied, and only what the
+**Prepare** on that row (or **Prepare all** in the playlist header) makes a
+Chromecast-ready MP4 copy ahead of the screening, one file at a time; **Cancel**
+on a queued or converting row stops it. Closing Beam ends projection but not
+preparation: it keeps running without a window until the queued copies are
+written, then exits; opening Beam or a file meanwhile brings that window back.
+Until then media keys cannot start playback, and a copy that fails is reported
+in a desktop notification. If Beam is
+stopped anyway, unfinished items are queued again the next time it starts with
+wireless output selected, never on a connected display (a
+copy that was cut off starts over). Nothing has to play first: compatible streams are copied, and only what the
 receiver cannot decode is re-encoded — with the GPU through VAAPI when available
 (several times real time), otherwise with libx264. Playing an unprepared file
 starts preparing it instead of casting. Copies live in `~/.cache/beam/chromecast`

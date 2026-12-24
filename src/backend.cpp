@@ -1,6 +1,7 @@
 #include "backend.h"
 #include <QDBusConnection>
 #include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -45,24 +46,38 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
     m_repeat = o["repeat"].toBool();
     m_audioDevice = o["audioDevice"].toString("auto");
     m_blackoutAudio = o["blackoutAudio"].toBool(true);
-    m_previewMode = o["previewMode"].toString() == "smooth" ? "smooth" : "low";
     m_playlistFile = o["playlistFile"].toString();
     m_dirty = o["dirty"].toBool();
     m_current = count() ? 0 : -1;
     m_cue = m_queue.index(o["cueId"].toString());
     if (m_cue < 0 && count())
       m_cue = 0;
+    for (const auto &id : o["castPrepIds"].toArray())
+      if (m_queue.index(id.toString()) >= 0)
+        m_resumePrep << id.toString();
+    m_savedPrep = m_resumePrep;
   }
   connect(&m_queue, &MediaQueue::updated, this, [this] {
+    resumePreparation();
     emit playlistChanged();
     emit changed();
   });
   connect(&m_queue, &MediaQueue::failed, this, &Backend::fail);
-  connect(&m_prep, &CastPrep::updated, this, &Backend::playlistChanged);
+  connect(&m_prep, &CastPrep::updated, this, &Backend::preparationChanged);
+  connect(&m_prep, &CastPrep::progressed, this, &Backend::castProgressChanged);
   connect(&m_prep, &CastPrep::failed, this,
           [this](const QString &title, const QString &message) {
             fail(tr("Could not prepare %1 for Chromecast: %2")
                      .arg(title, message));
+            if (!m_released)
+              return;
+            // No window to say it in, and Beam may exit right after this.
+            auto notice = QDBusMessage::createMethodCall(
+                "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications", "Notify");
+            notice << "Beam" << 0u << "beam" << "Beam" << m_error.toHtmlEscaped()
+                   << QStringList{} << QVariantMap{} << 0;
+            QDBusConnection::sessionBus().call(notice, QDBus::Block, 2000);
           });
   connect(&m_cast, &OutputDriver::failed, this, &Backend::fail);
   connect(&m_cast, &OutputDriver::devicesFound, this,
@@ -159,13 +174,12 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
             m_socket.abort();
             m_buffer.clear();
             m_requests.clear();
-            m_capturePath.clear();
             m_media = false;
             m_pendingId.clear();
             m_position = m_duration = 0;
             m_blackout = false;
             m_testing = false;
-            invalidatePreview();
+            updateLiveView();
             if (code != 0 || status == QProcess::CrashExit)
               fail(tr("mpv exited unexpectedly: %1")
                        .arg(QString::fromUtf8(m_log).trimmed()));
@@ -174,9 +188,6 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
   m_identifyTimer.setSingleShot(true);
   m_identifyTimer.setInterval(5000);
   connect(&m_identifyTimer, &QTimer::timeout, this, &Backend::dismissIdentify);
-  m_previewTimer.setTimerType(Qt::PreciseTimer);
-  m_previewTimer.setInterval(m_previewMode == "smooth" ? 84 : 700);
-  connect(&m_previewTimer, &QTimer::timeout, this, &Backend::capturePreview);
   m_cueTimer.setSingleShot(true);
   m_cueTimer.setInterval(180);
   connect(&m_cueTimer, &QTimer::timeout, this, &Backend::captureCue);
@@ -294,9 +305,10 @@ void Backend::save() {
                       {"repeat", m_repeat},
                       {"audioDevice", m_audioDevice},
                       {"blackoutAudio", m_blackoutAudio},
-                      {"previewMode", m_previewMode},
                       {"playlistFile", m_playlistFile},
-                      {"dirty", m_dirty}};
+                      {"dirty", m_dirty},
+                      {"castPrepIds", QJsonArray::fromStringList(m_prep.pending() + m_resumePrep)}};
+  m_savedPrep = m_prep.pending() + m_resumePrep;
   if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 ||
       !f.commit())
     fail(tr("Could not save the playlist session. Check available disk space "
@@ -317,6 +329,7 @@ void Backend::setOutputMode(const QString &mode) {
   m_outputMode = mode;
   m_error.clear();
   save();
+  resumePreparation();
   emit changed();
 }
 void Backend::setReceiver(const QString &id) {
@@ -374,7 +387,7 @@ void Backend::command(const QJsonArray &args, const QString &purpose) {
   m_socket.write(QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n');
 }
 void Backend::project() {
-  if (projecting())
+  if (projecting() || m_released)
     return;
   if (!localOutput()) {
     if (discovering())
@@ -405,11 +418,11 @@ void Backend::project() {
                    "--input-default-bindings=no",
                    "--input-vo-keyboard=no",
                    "--cursor-autohide=always",
-                   "--stop-screensaver=yes",
+                   // Also while paused or on standby: the audience must never
+                   // see a screensaver or lock screen between items.
+                   "--stop-screensaver=always",
                    "--image-display-duration=inf",
                    "--audio-client-name=Beam",
-                   "--screenshot-format=jpg",
-                   "--screenshot-jpeg-quality=75",
                    "--input-ipc-server=" + m_runtime.path() + "/mpv.sock"};
   if (m_headless)
     args << "--vo=null" << "--ao=null";
@@ -444,15 +457,16 @@ void Backend::endProjection() {
     }
   }
   m_socket.abort();
-  m_capturePath.clear();
   m_requests.clear();
   m_media = false;
   m_blackout = false;
   m_testing = false;
-  invalidatePreview();
+  updateLiveView();
   emit changed();
 }
 void Backend::play(int i, bool paused) {
+  if (m_released)
+    return;
   if (i < 0)
     i = m_media ? m_current : m_cue;
   if (i < 0 || i >= count())
@@ -474,7 +488,7 @@ void Backend::play(int i, bool paused) {
       m_prep.enqueue(item);
       fail(tr("%1 is not in a format Chromecast can play. Beam is preparing a "
               "copy; play it again when the playlist shows it is ready.")
-               .arg(QFileInfo(item.path).completeBaseName()));
+               .arg(item.displayTitle()));
       return;
     }
     castPath = m_prep.output(item);
@@ -490,7 +504,6 @@ void Backend::play(int i, bool paused) {
   m_testing = false;
   m_paused = m_desiredPaused = paused;
   m_position = m_duration = 0;
-  invalidatePreview();
   if (!localOutput()) {
     m_liveItem = m_queue.items[i];
     m_remoteState = "loading";
@@ -499,7 +512,7 @@ void Backend::play(int i, bool paused) {
     m_cast.send({{"op", "play"},
                  {"id", m_remoteId},
                  {"path", castPath},
-                 {"title", QFileInfo(m_liveItem.path).fileName()},
+                 {"title", m_liveItem.displayTitle()},
                  {"start", m_liveItem.start},
                  {"paused", paused}});
     emit changed();
@@ -508,6 +521,7 @@ void Backend::play(int i, bool paused) {
   command({"set_property", "pause", paused});
   // Per-load options are applied atomically before the first decoded frame.
   m_liveItem = m_queue.items[i];
+  updateLiveView();
   const auto &item = m_liveItem;
   QJsonObject options{{"start", QString::number(item.start)},
                       {"aid", item.audio},
@@ -541,7 +555,7 @@ void Backend::standby() {
   m_testing = false;
   m_paused = m_desiredPaused = true;
   m_position = m_duration = 0;
-  invalidatePreview();
+  updateLiveView();
   if (!localOutput()) {
     if (ready())
       m_cast.send({{"op", "stop"}});
@@ -709,31 +723,85 @@ void Backend::resetCueSettings() {
   edited();
   resetCuePreview();
 }
-QVariantList Backend::playlist() const {
-  QVariantList out = m_queue.list();
-  for (int i = 0; i < out.size(); ++i) {
-    const auto &item = m_queue.items[i];
-    QString status = m_prep.state(item.id);
-    if (status.isEmpty())
-      status = !item.castKnown          ? "unknown"
-               : item.castCompatible() ? "ok"
-               : m_prep.prepared(item) ? "ready"
-                                       : "needed";
-    auto row = out[i].toMap();
-    row["castStatus"] = status;
-    row["castProgress"] = m_prep.progress(item.id);
-    out[i] = row;
-  }
+QVariantMap Backend::row(int index) const {
+  if (index < 0 || index >= count())
+    return {};
+  const auto &item = m_queue.items[index];
+  QString status = m_prep.state(item.id);
+  if (status.isEmpty())
+    status = !item.castKnown          ? "unknown"
+             : item.castCompatible() ? "ok"
+             : m_prep.prepared(item) ? "ready"
+                                     : "needed";
+  auto out = item.row();
+  out["castStatus"] = status;
   return out;
+}
+QVariantList Backend::playlist() const {
+  QVariantList out;
+  for (int i = 0; i < count(); ++i)
+    out << row(i);
+  return out;
+}
+void Backend::preparationChanged() {
+  if (m_prepBatch)
+    return; // Reported once, when the whole batch is queued.
+  if (m_prep.pending() + m_resumePrep != m_savedPrep)
+    save();
+  emit playlistChanged();
+}
+void Backend::resumePreparation() {
+  // Never on a connected display: a conversion nobody asked for tonight would
+  // compete with the audience player. It waits for wireless output.
+  if (m_resumePrep.isEmpty() || localOutput())
+    return;
+  m_prepBatch = true;
+  const auto ids = m_resumePrep;
+  for (const auto &id : ids) {
+    const int i = m_queue.index(id);
+    if (i < 0) {
+      m_resumePrep.removeAll(id);
+      continue;
+    }
+    const auto &item = m_queue.items[i];
+    if (!item.castKnown)
+      continue; // Its probe has not answered yet.
+    m_resumePrep.removeAll(id);
+    if (!item.castCompatible() && !m_prep.prepared(item) &&
+        QFileInfo(item.path).isReadable())
+      m_prep.enqueue(item);
+  }
+  m_prepBatch = false;
+  preparationChanged();
+}
+void Backend::releaseOutput() {
+  if (m_released)
+    return;
+  m_released = true;
+  m_previewOnReclaim = m_previewEnabled;
+  dismissIdentify();
+  setPreviewEnabled(false);
+  endProjection();
+  emit changed();
+}
+void Backend::reclaimOutput() {
+  if (!m_released)
+    return;
+  m_released = false;
+  setPreviewEnabled(m_previewOnReclaim);
+  emit changed();
 }
 void Backend::prepareForCast(int index) {
   if (index >= 0 && index < count())
     m_prep.enqueue(m_queue.items[index]);
 }
 void Backend::prepareAllForCast() {
+  m_prepBatch = true;
   for (const auto &item : m_queue.items)
     if (QFileInfo(item.path).isReadable())
       m_prep.enqueue(item);
+  m_prepBatch = false;
+  preparationChanged();
 }
 void Backend::cancelCastPrep(int index) {
   if (index >= 0 && index < count())
@@ -752,6 +820,7 @@ void Backend::relinkCue(const QUrl &url) {
   auto &i = m_queue.items[m_cue];
   m_prep.cancel(i.id);
   i.path = url.toLocalFile();
+  i.title.clear();
   i.duration = -1;
   m_queue.probe(i.id);
   resetCuePreview();
@@ -830,7 +899,6 @@ void Backend::setBlackout(bool v) {
   command({"set_property", "vf", v ? "lavfi=[drawbox=c=black:t=fill]" : ""},
           "blackout");
   applyAudio();
-  invalidatePreview();
   emit changed();
 }
 void Backend::setBlackoutAudio(bool v) {
@@ -884,13 +952,21 @@ void Backend::setAudioDevice(const QString &v) {
   save();
   emit changed();
 }
-void Backend::invalidatePreview() {
-  ++m_previewGeneration;
-  if (!m_livePreview.isEmpty())
-    QFile::remove(QUrl(m_livePreview).toLocalFile());
-  m_livePreview.clear();
-  m_previewMessage = tr("Loading output frame…");
+void Backend::updateLiveView() {
+  ++m_liveSerial;
   emit previewChanged();
+}
+QVariantMap Backend::liveView() const {
+  if (!localOutput() || !projecting() || (!m_media && !m_testing))
+    return {{"path", QString()}, {"serial", m_liveSerial}, {"start", 0.},
+            {"subtitle", "no"}, {"aspect", "preserve"}};
+  if (m_testing)
+    return {{"path", m_runtime.filePath("test-pattern.png")},
+            {"serial", m_liveSerial}, {"start", 0.}, {"subtitle", "no"},
+            {"aspect", "preserve"}};
+  return {{"path", m_liveItem.path}, {"serial", m_liveSerial},
+          {"start", m_liveItem.start}, {"subtitle", m_liveItem.subtitle},
+          {"aspect", m_liveItem.aspect}};
 }
 void Backend::setPreviewEnabled(bool v) {
   if (v && !localOutput())
@@ -899,46 +975,18 @@ void Backend::setPreviewEnabled(bool v) {
     return;
   m_previewEnabled = v;
   if (v) {
-    m_previewTimer.start();
-    capturePreview();
     m_cueTimer.start();
   } else {
-    m_previewTimer.stop();
     m_cueTimer.stop();
     if (m_cueProcess.state() != QProcess::NotRunning) {
       m_cueProcess.kill();
       m_cueProcess.waitForFinished(1000);
     }
-    invalidatePreview();
+    updateLiveView();
     m_cuePreview.clear();
   }
   emit changed();
   emit previewChanged();
-}
-void Backend::setPreviewMode(const QString &value) {
-  if ((value != "low" && value != "smooth") || m_previewMode == value)
-    return;
-  m_previewMode = value;
-  // Keep at most one capture in flight even if the selected cadence is faster
-  // than the output device can capture. Never queue up work behind playback.
-  m_previewTimer.setInterval(value == "smooth" ? 84 : 700);
-  save();
-  emit changed();
-}
-void Backend::capturePreview() {
-  if (!m_previewEnabled)
-    return;
-  if (!projecting() || !ready() || m_blackout || (!m_media && !m_testing)) {
-    invalidatePreview();
-    return;
-  }
-  if (!m_capturePath.isEmpty())
-    return;
-  m_capturePath =
-      m_runtime.filePath(QString("live-%1.jpg").arg(++m_captureSequence));
-  command({"screenshot-to-file", m_capturePath, "window"},
-          "preview:" + QString::number(m_previewGeneration) + ":" +
-              m_capturePath);
 }
 void Backend::resetCuePreview() {
   // Reject an in-flight frame before changing the cue's identity or contents.
@@ -965,11 +1013,13 @@ void Backend::captureCue() {
   m_cuePreview.clear();
   m_cuePath =
       m_runtime.filePath(QString("cue-%1.png").arg(++m_captureSequence));
-  m_cueProcess.start("ffmpeg",
-                     {"-v", "error", "-nostdin", "-ss",
-                      QString::number(cueItem().value("start").toDouble()),
-                      "-i", mediaPath(m_cue), "-frames:v", "1", "-vf",
-                      "scale=480:-1", "-an", "-y", m_cuePath});
+  QStringList args{"-v", "error", "-nostdin"};
+  // Even "-ss 0" makes ffmpeg skip the only frame of a still image.
+  if (const double start = cueItem().value("start").toDouble(); start > 0)
+    args << "-ss" << QString::number(start);
+  args << "-i" << mediaPath(m_cue) << "-frames:v" << "1" << "-vf"
+       << "scale=480:-1" << "-an" << "-y" << m_cuePath;
+  m_cueProcess.start("ffmpeg", args);
   const QString token = m_cueToken;
   QTimer::singleShot(10000, this, [this, token] {
     if (token == m_cueToken && m_cueProcess.state() != QProcess::NotRunning)
@@ -986,26 +1036,6 @@ void Backend::readMessages() {
     const int request = o["request_id"].toInt();
     const QString purpose = m_requests.take(request);
     const QString err = o["error"].toString();
-    if (purpose.startsWith("preview:")) {
-      const int split = purpose.indexOf(':', 8);
-      const int generation = purpose.mid(8, split - 8).toInt();
-      const QString path = purpose.mid(split + 1);
-      m_capturePath.clear();
-      if (m_previewEnabled && generation == m_previewGeneration &&
-          err == "success" && QFileInfo::exists(path) &&
-          (m_media || m_testing)) {
-        if (!m_livePreview.isEmpty())
-          QFile::remove(QUrl(m_livePreview).toLocalFile());
-        m_livePreview = QUrl::fromLocalFile(path).toString();
-        m_previewMessage.clear();
-      } else {
-        QFile::remove(path);
-        m_livePreview.clear();
-        m_previewMessage = tr("Output frame unavailable");
-      }
-      emit previewChanged();
-      continue;
-    }
     if (purpose.startsWith("loaded:")) {
       if (m_media && purpose.mid(7) == mediaId(m_current) &&
           o["data"].toString() == mediaPath(m_current)) {
@@ -1167,6 +1197,7 @@ bool Backend::loadPlaylist(const QString &path, bool discard) {
   if (m_media || m_testing)
     stop();
   m_prep.cancelAll();
+  m_resumePrep.clear();
   m_queue.load(items);
   m_current = m_cue = count() ? 0 : -1;
   m_playlistFile = m3u ? QString() : QFileInfo(path).absoluteFilePath();
@@ -1378,6 +1409,6 @@ void Backend::testPattern() {
            QJsonObject{
                {"vf", m_blackout ? "lavfi=[drawbox=c=black:t=fill]" : ""}}});
   command({"set_property", "pause", false});
-  invalidatePreview();
+  updateLiveView();
   emit changed();
 }
