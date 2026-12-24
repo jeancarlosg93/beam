@@ -1,0 +1,18 @@
+# Listing for OmaStore (https://github.com/KitsuneForgering/OmaStore).
+kind = "app"
+name = "Beam"
+summary = "Play videos fullscreen on a second monitor, TV or projector while you cue the next one in private. With blackout, playlists and Chromecast."
+categories = ["AudioVideo", "Video", "Player"]
+icon = "pkgbuild/beam.svg"
+screenshots = [
+  "docs/screenshots/dark.png",
+  "docs/screenshots/preview.png",
+  "docs/screenshots/settings.png",
+  "docs/screenshots/light.png",
+]
+
+# The package of the latest release; `*` is its pkgrel. Dependencies are read
+# from pkgbuild/PKGBUILD.
+[linux.x86_64]
+asset = "beam-{version}-*-x86_64.pkg.tar.zst"
+exec = "usr/bin/beam"
