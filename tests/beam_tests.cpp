@@ -378,6 +378,7 @@ private slots:
     QString id;
     {
       Backend b(state, true);
+      b.setOutputMode("chromecast");
       QVERIFY(!QFile::exists(cacheDir + "/gone.mp4.999999999.part"));
       QVERIFY(!QFile::exists(cacheDir + "/old.mp4.part"));
       QVERIFY(QFile::exists(cacheDir + "/live.mp4.1.part"));
@@ -392,6 +393,28 @@ private slots:
     const auto ids = QJsonDocument::fromJson(saved.readAll()).object()["castPrepIds"].toArray();
     QCOMPARE(ids.size(), 1);
     QCOMPARE(ids[0].toString(), id);
+    // On a connected display it waits, and stays on the list.
+    {
+      QJsonObject session = QJsonDocument::fromJson([&] { saved.seek(0); return saved.readAll(); }()).object();
+      session["outputMode"] = "local";
+      const QString localState = dir.filePath("resume-local.json");
+      QFile f(localState);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write(QJsonDocument(session).toJson());
+      f.close();
+      Backend local(localState, true);
+      QTRY_COMPARE_WITH_TIMEOUT(status(local), QString("needed"), 5000);
+      QTest::qWait(100);
+      QVERIFY(!local.m_prep.busy());
+      local.save();
+      QVERIFY(f.open(QIODevice::ReadOnly));
+      QCOMPARE(QJsonDocument::fromJson(f.readAll()).object()["castPrepIds"].toArray(), ids);
+      // Choosing wireless output picks it up, in one playlist update.
+      QSignalSpy updates(&local, &Backend::playlistChanged);
+      local.setOutputMode("chromecast");
+      QVERIFY(local.m_prep.busy());
+      QCOMPARE(updates.count(), 1);
+    }
     Backend reopened(state, true);
     QTRY_VERIFY_WITH_TIMEOUT(status(reopened) != "unknown", 5000);
     QVERIFY2(QStringList({"queued", "preparing", "ready"}).contains(status(reopened)),
@@ -940,6 +963,68 @@ private slots:
     // The audience display may not sleep between items either.
     QCOMPARE(property(b, "stop-screensaver").toString(), QString("always"));
   }
+  // Sound that outlasts the picture: the monitor ends first, and must still
+  // move again when the audience is taken back to the middle.
+  void monitorSurvivesItsEnd() {
+    const QString uneven = dir.filePath("uneven.mp4");
+    QProcess ff;
+    ff.start("ffmpeg", {"-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=320x180:rate=24:duration=2", "-f", "lavfi",
+                        "-i", "sine=duration=5", "-c:v", "libx264", "-pix_fmt",
+                        "yuv420p", "-c:a", "aac", "-y", uneven});
+    QVERIFY(ff.waitForFinished(15000));
+    QCOMPARE(ff.exitCode(), 0);
+    MpvView view;
+    view.setSize(QSizeF(320, 180));
+    view.setSource(uneven);
+    view.setPlaying(true);
+    view.setPosition(0);
+    QElapsedTimer audience;
+    audience.start();
+    double offset = 0;
+    QTimer clock;
+    connect(&clock, &QTimer::timeout, &view, [&] { view.setPosition(offset + audience.elapsed() / 1000.); });
+    clock.start(40);
+    QTRY_VERIFY_WITH_TIMEOUT(view.atEnd(), 6000);
+    QTest::qWait(1000);
+    const int seeks = view.seeks();
+    QTest::qWait(500);
+    QCOMPARE(view.seeks(), seeks); // Nothing to chase past the last frame.
+    audience.restart();
+    offset = .2;
+    QTRY_VERIFY_WITH_TIMEOUT(!view.atEnd(), 2000);
+    QTest::qWait(200);
+    const int frames = view.framesShown();
+    QTest::qWait(700);
+    QVERIFY2(view.framesShown() - frames > 10, qPrintable(QString::number(view.framesShown() - frames)));
+  }
+  // Closed, but still finishing copies: nothing may reach the audience.
+  void windowlessBeamKeepsOutputClosed() {
+    Backend b(dir.filePath("windowless.json"), true);
+    b.addFiles({QUrl::fromLocalFile(video)});
+    Mpris mpris(&b, "org.mpris.MediaPlayer2.beamwindowless");
+    auto *player = mpris.findChild<MprisPlayer *>();
+    auto *control = mpris.findChild<BeamControl *>();
+    QVERIFY(player && control);
+    connect(&mpris, &Mpris::raiseRequested, &b, &Backend::reclaimOutput);
+    connect(&mpris, &Mpris::filesReceived, &b, &Backend::addFiles);
+    const QStringList files{QUrl::fromLocalFile(castVideo).toString()};
+    b.setPreviewEnabled(true);
+    QVERIFY(!control->Reopen(files)); // Its window is open.
+    QCOMPARE(b.count(), 1);
+    b.releaseOutput();
+    QVERIFY(!player->canPlay() && !player->canNext());
+    player->PlayPause();
+    player->OpenUri(files[0]);
+    b.project();
+    QTest::qWait(100);
+    QVERIFY(!b.projecting() && b.count() == 1);
+    QVERIFY(control->Reopen(files));
+    QCOMPARE(b.count(), 2);
+    QVERIFY(player->canPlay() && b.previewEnabled());
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready() && b.mediaActive(), 6000);
+  }
   void embeddedTitles() {
     const QString tagged = dir.filePath("raw_name_r720P.mp4");
     QProcess ff;
@@ -1001,11 +1086,25 @@ private slots:
     QVERIFY(queue->property("dragging").toBool());
     QCOMPARE(queue->property("dragTo").toInt(), 3);
     QCOMPARE(ids(), expected); // Nothing changes before the drop.
+    // News about files, such as a finished probe or copy, keeps the drag alive.
+    b.m_queue.items[5].title = "Probed meanwhile";
+    emit b.playlistChanged();
+    QTest::qWait(50);
+    QVERIFY(queue->property("dragging").toBool());
     QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, fourth);
     expected.move(0, 3);
     QTRY_COMPARE(ids(), expected);
     QTRY_VERIFY(!queue->property("dragging").toBool());
     QCOMPARE(b.cueIndex(), cue + 3); // Same item, new place; a drag is no click.
+    // A row added elsewhere ends the drag instead of moving the wrong one.
+    drag(first, fourth);
+    b.remove(19);
+    QVERIFY(!queue->property("dragging").toBool());
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, fourth);
+    b.addFiles({QUrl::fromLocalFile(video)});
+    expected = ids();
+    QTRY_VERIFY_WITH_TIMEOUT(b.playlist().last().toMap()["duration"].toDouble() > 0, 5000);
+    QTest::qWait(100);
     // Escape abandons the drag and must not stop what the audience sees.
     b.play(0);
     QTRY_VERIFY_WITH_TIMEOUT(b.ready() && b.mediaActive(), 6000);

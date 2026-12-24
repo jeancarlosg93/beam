@@ -25,7 +25,7 @@ public:
   void cancelAll();
   // "", "queued", "preparing" or "failed".
   QString state(const QString &id) const;
-  double progress(const QString &id) const;
+  double progress() const { return m_progress; } // Of the running job.
   bool busy() const { return !m_job.id.isEmpty() || !m_jobs.isEmpty(); }
   // Ids still to prepare, the running one first; saved so work resumes later.
   QStringList pending() const;
@@ -34,6 +34,8 @@ public:
   static void keepApplicationAlive(bool on);
 signals:
   void updated();
+  // Only the running job's percentage moved; nothing else changed.
+  void progressed();
   void failed(const QString &title, const QString &message);
 
 private:

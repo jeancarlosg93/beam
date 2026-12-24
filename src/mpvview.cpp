@@ -35,7 +35,9 @@ bool MpvView::create() {
       {"load-scripts", "no"},    {"ytdl", "no"},
       {"vo", "libmpv"},          {"audio", "no"},
       {"idle", "yes"},           {"keep-open", "yes"},
-      {"pause", "yes"},          {"hwdec", "no"},
+      // At the end it must not pause itself, or a later seek would stay frozen.
+      {"keep-open-pause", "no"},
+      {"pause", "yes"},          {"hwdec", "auto-copy"},
       {"hr-seek", "yes"},        {"osd-level", "0"},
       {"image-display-duration", "inf"},
       {"input-default-bindings", "no"},
@@ -193,6 +195,14 @@ void MpvView::setFailed(bool value) {
   m_failed = value;
   emit failedChanged();
 }
+void MpvView::setAtEnd(bool value) {
+  if (m_atEnd == value)
+    return;
+  m_atEnd = value;
+  emit atEndChanged();
+  if (value)
+    emit ended();
+}
 QSGNode *MpvView::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
   auto *node = static_cast<QSGSimpleTextureNode *>(old);
   if (!m_hasFrame) {
@@ -258,6 +268,8 @@ void MpvView::load() {
   m_pendingSeek = -1;
   m_seeking = false;
   m_current = false;
+  m_catchUpWait = 0;
+  setAtEnd(false);
   setFailed(false);
   if (m_source.isEmpty()) {
     m_holdTimer.stop();
@@ -345,9 +357,8 @@ void MpvView::drainEvents() {
         m_time = *static_cast<double *>(property->data);
         m_timeAge.start();
         emit timeChanged();
-      } else if (!qstrcmp(property->name, "eof-reached") &&
-                 *static_cast<int *>(property->data))
-        emit ended();
+      } else if (!qstrcmp(property->name, "eof-reached"))
+        setAtEnd(*static_cast<int *>(property->data));
       break;
     }
     default:
@@ -385,16 +396,28 @@ void MpvView::follow() {
     own += std::min(.5, m_timeAge.elapsed() / 1000.) * m_appliedSpeed;
   }
   const double behind = expected - own;
+  // The audience's sound may outlast the picture; there is nothing to chase.
+  if (m_atEnd && behind > 0)
+    return;
   if (!m_playing) {
     if (std::abs(behind) > .02)
       seekTo(expected);
   } else if (std::abs(behind) > .4) {
     applySpeed(m_speed);
+    // A computer too slow for this file would only fall further behind by
+    // decoding again from every keyframe, so each failed attempt waits longer.
+    if (m_catchUpWait && m_catchUpAge.elapsed() < m_catchUpWait)
+      return;
+    m_catchUpWait = m_catchUpWait ? std::min(16000, m_catchUpWait * 2) : 1000;
+    m_catchUpAge.start();
     seekTo(expected + .06 * m_speed);
-  } else
+  } else {
+    if (m_catchUpWait && m_catchUpAge.elapsed() > 2 * m_catchUpWait)
+      m_catchUpWait = 0;
     applySpeed(std::abs(behind) < .015
                    ? m_speed
                    : m_speed * (1 + std::clamp(behind * .5, -.08, .08)));
+  }
 }
 void MpvView::setSource(const QString &value) {
   if (m_source == value)
@@ -454,6 +477,8 @@ void MpvView::setPosition(double value) {
   m_position = value;
   m_positionAge.start();
   emit sourceChanged();
-  if (known && jump > .4)
+  if (known && jump > .4) {
+    m_catchUpWait = 0;
     follow(); // The operator seeked: react now instead of on the next tick.
+  }
 }

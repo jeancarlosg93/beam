@@ -12,6 +12,7 @@
 Mpris::Mpris(Backend *b, const QString &service, QObject *parent) : QObject(parent), backend(b) {
     new MprisRoot(this);
     new MprisPlayer(this);
+    new BeamControl(this);
     auto bus = QDBusConnection::sessionBus();
     m_service = service.isEmpty() ? "org.mpris.MediaPlayer2.beam" : service;
     m_registered = bus.registerService(m_service);
@@ -56,6 +57,14 @@ void MprisRoot::Quit() {
         if (!closed) QCoreApplication::quit();
     });
 }
+bool BeamControl::Reopen(const QStringList &uris) {
+    if (!m_owner->backend->released()) return false;
+    QList<QUrl> files;
+    for (const auto &uri : uris) files << QUrl(uri);
+    emit m_owner->raiseRequested();
+    if (!files.isEmpty()) emit m_owner->filesReceived(files);
+    return true;
+}
 QDBusObjectPath MprisPlayer::trackId() const {
     if (b->current()<0) return QDBusObjectPath("/org/mpris/MediaPlayer2/TrackList/NoTrack");
     const auto hash = QCryptographicHash::hash(b->mediaId(b->current()).toUtf8(),QCryptographicHash::Sha256).toHex();
@@ -92,7 +101,7 @@ void MprisPlayer::SetPosition(const QDBusObjectPath &track, qlonglong p) {
 }
 void MprisPlayer::OpenUri(const QString &uri) {
     const QUrl url(uri);
-    if (!url.isLocalFile()) return;
+    if (!url.isLocalFile() || b->released()) return;
     const int previousCount=b->count(); b->addFiles({url});
     if (b->count()>previousCount) b->play(b->count()-1);
 }

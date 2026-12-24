@@ -15,6 +15,7 @@ public:
     void publish();
 signals:
     void raiseRequested();
+    void filesReceived(const QList<QUrl> &files);
 private:
     QString m_service;
     bool m_registered = false;
@@ -43,6 +44,20 @@ public:
 public slots:
     void Raise() { emit m_owner->raiseRequested(); }
     void Quit();
+private:
+    Mpris *m_owner;
+};
+
+// Beam's own launcher talks to a Beam that is finishing copies without a window.
+class BeamControl : public QDBusAbstractAdaptor {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "io.github.jeancarlosg93.Beam")
+public:
+    explicit BeamControl(Mpris *owner) : QDBusAbstractAdaptor(owner), m_owner(owner) {}
+public slots:
+    // Takes the files and shows the window again, so two Beams never write the
+    // same session. False with a window open: the caller starts its own.
+    bool Reopen(const QStringList &uris);
 private:
     Mpris *m_owner;
 };
@@ -80,9 +95,10 @@ public:
     qlonglong position() const { return qlonglong(b->position()*1000000); }
     double minimumRate() const { return .25; }
     double maximumRate() const { return 3.; }
-    bool canNext() const { return b->count() > 0 && (b->current()+1 < b->count() || b->repeat()); }
-    bool canPrevious() const { return b->current() > 0; }
-    bool canPlay() const { return b->count() > 0; }
+    bool canNext() const { return canPlay() && (b->current()+1 < b->count() || b->repeat()); }
+    bool canPrevious() const { return canPlay() && b->current() > 0; }
+    // Without a window there would be no way to stop what the audience sees.
+    bool canPlay() const { return b->count() > 0 && !b->released(); }
     bool canPause() const { return canPlay(); }
     bool canSeek() const { return b->mediaActive() && b->duration() > 0; }
     bool canControl() const { return true; }

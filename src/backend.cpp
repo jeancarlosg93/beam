@@ -1,6 +1,7 @@
 #include "backend.h"
 #include <QDBusConnection>
 #include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -62,17 +63,21 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
     emit changed();
   });
   connect(&m_queue, &MediaQueue::failed, this, &Backend::fail);
-  connect(&m_prep, &CastPrep::updated, this, &Backend::playlistChanged);
-  // Keep the saved preparation list current, without rewriting the session
-  // on every progress tick.
-  connect(&m_prep, &CastPrep::updated, this, [this] {
-    if (m_prep.pending() + m_resumePrep != m_savedPrep)
-      save();
-  });
+  connect(&m_prep, &CastPrep::updated, this, &Backend::preparationChanged);
+  connect(&m_prep, &CastPrep::progressed, this, &Backend::castProgressChanged);
   connect(&m_prep, &CastPrep::failed, this,
           [this](const QString &title, const QString &message) {
             fail(tr("Could not prepare %1 for Chromecast: %2")
                      .arg(title, message));
+            if (!m_released)
+              return;
+            // No window to say it in, and Beam may exit right after this.
+            auto notice = QDBusMessage::createMethodCall(
+                "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications", "Notify");
+            notice << "Beam" << 0u << "beam" << "Beam" << m_error.toHtmlEscaped()
+                   << QStringList{} << QVariantMap{} << 0;
+            QDBusConnection::sessionBus().call(notice, QDBus::Block, 2000);
           });
   connect(&m_cast, &OutputDriver::failed, this, &Backend::fail);
   connect(&m_cast, &OutputDriver::devicesFound, this,
@@ -324,6 +329,7 @@ void Backend::setOutputMode(const QString &mode) {
   m_outputMode = mode;
   m_error.clear();
   save();
+  resumePreparation();
   emit changed();
 }
 void Backend::setReceiver(const QString &id) {
@@ -381,7 +387,7 @@ void Backend::command(const QJsonArray &args, const QString &purpose) {
   m_socket.write(QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n');
 }
 void Backend::project() {
-  if (projecting())
+  if (projecting() || m_released)
     return;
   if (!localOutput()) {
     if (discovering())
@@ -459,6 +465,8 @@ void Backend::endProjection() {
   emit changed();
 }
 void Backend::play(int i, bool paused) {
+  if (m_released)
+    return;
   if (i < 0)
     i = m_media ? m_current : m_cue;
   if (i < 0 || i >= count())
@@ -715,26 +723,39 @@ void Backend::resetCueSettings() {
   edited();
   resetCuePreview();
 }
-QVariantList Backend::playlist() const {
-  QVariantList out = m_queue.list();
-  for (int i = 0; i < out.size(); ++i) {
-    const auto &item = m_queue.items[i];
-    QString status = m_prep.state(item.id);
-    if (status.isEmpty())
-      status = !item.castKnown          ? "unknown"
-               : item.castCompatible() ? "ok"
-               : m_prep.prepared(item) ? "ready"
-                                       : "needed";
-    auto row = out[i].toMap();
-    row["castStatus"] = status;
-    row["castProgress"] = m_prep.progress(item.id);
-    out[i] = row;
-  }
+QVariantMap Backend::row(int index) const {
+  if (index < 0 || index >= count())
+    return {};
+  const auto &item = m_queue.items[index];
+  QString status = m_prep.state(item.id);
+  if (status.isEmpty())
+    status = !item.castKnown          ? "unknown"
+             : item.castCompatible() ? "ok"
+             : m_prep.prepared(item) ? "ready"
+                                     : "needed";
+  auto out = item.row();
+  out["castStatus"] = status;
   return out;
 }
+QVariantList Backend::playlist() const {
+  QVariantList out;
+  for (int i = 0; i < count(); ++i)
+    out << row(i);
+  return out;
+}
+void Backend::preparationChanged() {
+  if (m_prepBatch)
+    return; // Reported once, when the whole batch is queued.
+  if (m_prep.pending() + m_resumePrep != m_savedPrep)
+    save();
+  emit playlistChanged();
+}
 void Backend::resumePreparation() {
-  if (m_resumePrep.isEmpty())
+  // Never on a connected display: a conversion nobody asked for tonight would
+  // compete with the audience player. It waits for wireless output.
+  if (m_resumePrep.isEmpty() || localOutput())
     return;
+  m_prepBatch = true;
   const auto ids = m_resumePrep;
   for (const auto &id : ids) {
     const int i = m_queue.index(id);
@@ -750,21 +771,37 @@ void Backend::resumePreparation() {
         QFileInfo(item.path).isReadable())
       m_prep.enqueue(item);
   }
-  save();
+  m_prepBatch = false;
+  preparationChanged();
 }
 void Backend::releaseOutput() {
+  if (m_released)
+    return;
+  m_released = true;
+  m_previewOnReclaim = m_previewEnabled;
   dismissIdentify();
   setPreviewEnabled(false);
   endProjection();
+  emit changed();
+}
+void Backend::reclaimOutput() {
+  if (!m_released)
+    return;
+  m_released = false;
+  setPreviewEnabled(m_previewOnReclaim);
+  emit changed();
 }
 void Backend::prepareForCast(int index) {
   if (index >= 0 && index < count())
     m_prep.enqueue(m_queue.items[index]);
 }
 void Backend::prepareAllForCast() {
+  m_prepBatch = true;
   for (const auto &item : m_queue.items)
     if (QFileInfo(item.path).isReadable())
       m_prep.enqueue(item);
+  m_prepBatch = false;
+  preparationChanged();
 }
 void Backend::cancelCastPrep(int index) {
   if (index >= 0 && index < count())

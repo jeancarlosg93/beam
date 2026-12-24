@@ -20,6 +20,9 @@ class Backend : public QObject {
   Q_PROPERTY(QString receiver READ receiver WRITE setReceiver NOTIFY changed)
   Q_PROPERTY(bool discovering READ discovering NOTIFY changed)
   Q_PROPERTY(QVariantList playlist READ playlist NOTIFY playlistChanged)
+  // Of the Chromecast copy being made; its own signal, so progress never
+  // rebuilds the playlist.
+  Q_PROPERTY(double castProgress READ castProgress NOTIFY castProgressChanged)
   Q_PROPERTY(QStringList screens READ screens NOTIFY changed)
   Q_PROPERTY(QStringList screenLabels READ screenLabels NOTIFY changed)
   Q_PROPERTY(QString screen READ screen WRITE setScreen NOTIFY changed)
@@ -67,7 +70,7 @@ public:
     return index >= 0 && index < count() ? m_queue.items[index].path
                                          : QString();
   }
-  QString mediaTitle(int index) const {
+  Q_INVOKABLE QString mediaTitle(int index) const {
     return index >= 0 && index < count() ? m_queue.items[index].displayTitle()
                                          : QString();
   }
@@ -81,7 +84,8 @@ public:
   QString screen() const { return m_screen; }
   int current() const { return m_current; }
   int cueIndex() const { return m_cue; }
-  QVariantMap cueItem() const { return playlist().value(m_cue).toMap(); }
+  QVariantMap cueItem() const { return row(m_cue); }
+  double castProgress() const { return m_prep.progress(); }
   QString totalDuration() const { return m_queue.total(); }
   QString playlistName() const;
   bool dirty() const { return m_dirty; }
@@ -172,9 +176,13 @@ public:
   // The window has closed while Chromecast copies are still being made: the
   // audience output closes as on quit, and preparation carries on windowless.
   void releaseOutput();
+  // Its window is back. Until then nothing may reach the audience.
+  void reclaimOutput();
+  bool released() const { return m_released; }
 signals:
   void changed();
   void playlistChanged();
+  void castProgressChanged();
   void previewChanged();
   void seeked(double seconds);
 private slots:
@@ -197,9 +205,12 @@ private:
   // Re-queues preparations saved by an earlier session once each item's probe
   // says whether it still needs a copy.
   void resumePreparation();
+  void preparationChanged();
+  QVariantMap row(int index) const;
   CastOutput m_cast;
   CastPrep m_prep;
   QStringList m_resumePrep, m_savedPrep;
+  bool m_prepBatch = false, m_released = false, m_previewOnReclaim = false;
   QString m_outputMode = "local", m_receiver, m_remoteState, m_remoteId;
   int m_remoteSequence = 0;
   QVariantList m_receivers;

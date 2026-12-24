@@ -22,6 +22,7 @@ struct QueueItem {
   // What people read: the embedded title, or else the file name.
   QString displayTitle() const;
   QJsonObject json() const;
+  QVariantMap row() const; // As the playlist shows it.
 };
 // Owns playlist data and a single asynchronous probe, independent of audience
 // playback.

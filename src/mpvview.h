@@ -31,6 +31,7 @@ class MpvView : public QQuickItem {
   Q_PROPERTY(bool hasFrame READ hasFrame NOTIFY hasFrameChanged)
   Q_PROPERTY(bool failed READ failed NOTIFY failedChanged)
   Q_PROPERTY(double time READ time NOTIFY timeChanged)
+  Q_PROPERTY(bool atEnd READ atEnd NOTIFY atEndChanged)
 public:
   explicit MpvView(QQuickItem *parent = nullptr);
   ~MpvView() override;
@@ -45,6 +46,8 @@ public:
   bool hasFrame() const { return m_hasFrame; }
   bool failed() const { return m_failed; }
   double time() const { return m_time; }
+  // The last frame is up. It can come well before the file's stated duration.
+  bool atEnd() const { return m_atEnd; }
   // The picture belongs to the current source, not a held previous one.
   bool current() const { return m_current; }
   int framesShown() const { return m_framesShown; }
@@ -64,6 +67,7 @@ signals:
   void hasFrameChanged();
   void failedChanged();
   void timeChanged();
+  void atEndChanged();
   void ended();
 
 protected:
@@ -81,6 +85,7 @@ private:
   void applySpeed(double value);
   void setHasFrame(bool value);
   void setFailed(bool value);
+  void setAtEnd(bool value);
   void drainEvents();
   void frameReady(int epoch);
   void resizeTarget();
@@ -93,12 +98,14 @@ private:
   double m_start = 0, m_speed = 1, m_appliedSpeed = 1, m_position = -1,
          m_time = 0, m_pendingSeek = -1;
   bool m_playing = false, m_hasFrame = false, m_failed = false,
-       m_reloadQueued = false, m_seeking = false, m_dirtyImage = false, m_current = false;
+       m_reloadQueued = false, m_seeking = false, m_dirtyImage = false, m_current = false,
+       m_atEnd = false;
   // A load is accepted step by step, so late events and frames of the previous
   // file can never be shown as the new one.
   quint64 m_loadId = 0;
   enum { Idle, Requested, Accepted, Started, Showing } m_stage = Idle;
-  QElapsedTimer m_positionAge, m_timeAge;
+  QElapsedTimer m_positionAge, m_timeAge, m_catchUpAge;
+  int m_catchUpWait = 0; // Milliseconds; grows while catching up fails.
   QTimer m_followTimer, m_holdTimer;
   std::thread m_thread;
   std::mutex m_mutex;

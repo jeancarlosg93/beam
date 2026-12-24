@@ -98,9 +98,6 @@ QString CastPrep::state(const QString &id) const {
       return "queued";
   return m_failed.contains(id) ? "failed" : QString();
 }
-double CastPrep::progress(const QString &id) const {
-  return m_job.id == id ? m_progress : 0;
-}
 void CastPrep::enqueue(const QueueItem &item) {
   const QString current = state(item.id);
   if (item.castCompatible() || prepared(item) || current == "queued" ||
@@ -202,7 +199,7 @@ void CastPrep::read() {
     }
   }
   if (changed)
-    emit updated();
+    emit progressed();
 }
 void CastPrep::finish(int code) {
   if (m_job.id.isEmpty())

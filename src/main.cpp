@@ -73,19 +73,29 @@ int main(int argc, char **argv) {
     return ok ? 0 : 1;
   }
   // A Beam that is still finishing Chromecast copies without a window answers a
-  // plain relaunch by showing its window again, so its work is not duplicated
-  // or its partial files removed. Launches with files or a custom session still
-  // start their own instance.
-  if (app.arguments().size() == 1 &&
-      qEnvironmentVariableIsEmpty("BEAM_STATE_FILE") &&
+  // launch by showing its window again, with any files added to its playlist, so
+  // its work is not duplicated and two Beams never write one session. While its
+  // window is open only a plain relaunch goes to it. A custom session is separate.
+  QList<QUrl> files;
+  for (const auto &arg : app.arguments().mid(1))
+    files << QUrl::fromLocalFile(QFileInfo(arg).absoluteFilePath());
+  if (qEnvironmentVariableIsEmpty("BEAM_STATE_FILE") &&
       qEnvironmentVariableIsEmpty("BEAM_CAPTURE")) {
     auto bus = QDBusConnection::sessionBus();
     const QString service = "org.mpris.MediaPlayer2.beam";
     if (bus.isConnected() && bus.interface() &&
         bus.interface()->isServiceRegistered(service)) {
+      auto reopen = QDBusMessage::createMethodCall(
+          service, "/org/mpris/MediaPlayer2", "io.github.jeancarlosg93.Beam", "Reopen");
+      reopen << QUrl::toStringList(files, QUrl::FullyEncoded);
+      const auto reopened = bus.call(reopen, QDBus::Block, 2000);
+      if (reopened.type() == QDBusMessage::ReplyMessage &&
+          reopened.arguments().value(0).toBool())
+        return 0;
       const auto raise = QDBusMessage::createMethodCall(
           service, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2", "Raise");
-      if (bus.call(raise, QDBus::Block, 2000).type() == QDBusMessage::ReplyMessage)
+      if (files.isEmpty() &&
+          bus.call(raise, QDBus::Block, 2000).type() == QDBusMessage::ReplyMessage)
         return 0;
     }
   }
@@ -99,9 +109,6 @@ int main(int argc, char **argv) {
   // Both monitors are live from the start; documentation captures opt in.
   if (qEnvironmentVariableIsEmpty("BEAM_CAPTURE"))
     backend.setPreviewEnabled(true);
-  QList<QUrl> files;
-  for (const auto &arg : app.arguments().mid(1))
-    files << QUrl::fromLocalFile(QFileInfo(arg).absoluteFilePath());
   if (!files.isEmpty())
     backend.addFiles(files);
   Mpris mpris(&backend);
@@ -123,12 +130,14 @@ int main(int argc, char **argv) {
   // operator does not have to press Search before the first connection.
   if (!backend.localOutput())
     QTimer::singleShot(0, &app, [&] { backend.discoverReceivers(); });
-  QObject::connect(&mpris, &Mpris::raiseRequested, &engine, [&engine] {
+  QObject::connect(&mpris, &Mpris::raiseRequested, &engine, [&] {
+    backend.reclaimOutput();
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     window->show();
     window->raise();
     window->requestActivate();
   });
+  QObject::connect(&mpris, &Mpris::filesReceived, &backend, &Backend::addFiles);
   if (qEnvironmentVariableIsSet("BEAM_CAPTURE_COMPACT")) {
     auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     w->resize(620, 540);

@@ -25,18 +25,20 @@ ApplicationWindow {
     readonly property int rowHeight: 44
     // Chromecast preparation note for a playlist row; empty when nothing to say.
     function castNote(item) {
-        if (backend.localOutput || !item) return ""
+        if (!item) return ""
+        // A copy being made is always shown, so it can always be cancelled.
+        if (backend.localOutput && !["queued","preparing"].includes(item.castStatus)) return ""
         switch (item.castStatus) {
         case "needed": return qsTr("Needs preparing for Chromecast")
         case "queued": return qsTr("Waiting to prepare for Chromecast")
-        case "preparing": return qsTr("Preparing for Chromecast · %1%").arg(Math.floor((item.castProgress || 0)*100))
+        case "preparing": return qsTr("Preparing for Chromecast · %1%").arg(Math.floor(backend.castProgress*100))
         case "ready": return qsTr("Prepared for Chromecast")
         case "failed": return qsTr("Preparing for Chromecast failed")
         }
         return ""
     }
     function castPending() { return backend.playlist.some(i => i.castStatus === "needed" || i.castStatus === "failed") }
-    function titleAt(i) { return i >= 0 && i < backend.playlist.length ? backend.playlist[i].title : qsTr("No media selected") }
+    function titleAt(i) { return backend.mediaTitle(i) || qsTr("No media selected") }
     function openPlaylist() { if (backend.dirty) discard.open(); else backend.choosePlaylist("open") }
     // Take: a ghost of what is being sent flies into the Output monitor while the
     // audience action happens at once; the motion never delays playback.
@@ -201,7 +203,7 @@ ApplicationWindow {
                     anchors.margins: 7; anchors.leftMargin: 18; anchors.rightMargin: 14
                     opacity: errorBand.shown ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: 200 * win.motion } }
-                    Label { text: backend.error; color: theme.colors.red; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 3; elide: Text.ElideRight }
+                    Label { text: backend.error; textFormat: Text.PlainText; color: theme.colors.red; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 3; elide: Text.ElideRight }
                     BeamButton { text: qsTr("Dismiss"); onClicked: backend.dismissError() }
                 }
             }
@@ -251,7 +253,7 @@ ApplicationWindow {
                             label: cue.rolling ? qsTr("Pause private playback") : qsTr("Play privately, without sound")
                             onClicked: {
                                 // Rolling again after the end starts over from the cue point.
-                                if (!cue.rolling && cue.view.time >= backend.cueItem.duration - .2) cue.view.restart()
+                                if (!cue.rolling && cue.view.atEnd) cue.view.restart()
                                 cue.rolling = !cue.rolling
                             }
                         }
@@ -422,7 +424,12 @@ ApplicationWindow {
                 ListView {
                     id: queue; objectName: "queue"
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; clip: true
-                    model: backend.playlist; currentIndex: backend.cueIndex
+                    // Held still during a drag: news about a file (its probe, its Chromecast
+                    // copy) would rebuild the rows and drop the one in hand.
+                    property var rows: []
+                    Binding on rows { when: !queue.dragging; value: backend.playlist; restoreMode: Binding.RestoreNone }
+                    function sameRows() { const now = backend.playlist; return rows.length === now.length && now.every((item, i) => item.id === rows[i].id) }
+                    model: rows; currentIndex: backend.cueIndex
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
                     // The id of a row the operator just moved; it stays lit until it has been seen.
@@ -442,13 +449,17 @@ ApplicationWindow {
                     readonly property bool dragging: dragFrom >= 0
                     readonly property real dragTop: Math.max(0, Math.min((count - 1) * win.rowHeight, dragPointer + contentY - dragGrab))
                     // Rows must outlive scrolling, or a long drag would lose its own.
-                    cacheBuffer: Math.max(320, count * win.rowHeight)
+                    cacheBuffer: dragging ? Math.max(320, count * win.rowHeight) : 320
                     onDragTopChanged: if (dragging && !settling) dragTo = Math.round(dragTop / win.rowHeight)
                     function startDrag(from, grab, pointer) {
                         settling = false; dragGrab = grab; dragPointer = pointer
                         dragFrom = from; dragTo = Math.round(dragTop / win.rowHeight)
                     }
-                    function cancelDrag() { settleTimer.stop(); dragFrom = -1; dragTo = -1; settling = false }
+                    function cancelDrag() {
+                        const at = contentY
+                        settleTimer.stop(); dragFrom = -1; dragTo = -1; settling = false
+                        contentY = Math.max(0, Math.min(at, Math.max(0, contentHeight - height)))
+                    }
                     function dropDrag() {
                         if (!dragging || settling) return
                         settling = true
@@ -465,8 +476,8 @@ ApplicationWindow {
                             if (step) queue.contentY = Math.max(0, Math.min(Math.max(0, queue.contentHeight - queue.height), queue.contentY + step))
                         }
                     }
-                    // Any other playlist change rebuilds the rows, so the drag cannot go on.
-                    Connections { target: backend; function onPlaylistChanged() { if (queue.dragging) queue.cancelDrag() } }
+                    // Rows added, removed or moved elsewhere: the drag no longer means anything.
+                    Connections { target: backend; function onPlaylistChanged() { if (queue.dragging && !queue.sameRows()) queue.cancelDrag() } }
                     function moveRow(from, to) {
                         if (from === to || from < 0 || to < 0) return
                         litId = backend.playlist[from].id || ""
@@ -567,8 +578,8 @@ ApplicationWindow {
                                 // needs to play first. While queued or converting this cancels.
                                 objectName: "prepareRow"+row.index
                                 readonly property bool busy: ["queued","preparing"].includes(row.modelData.castStatus)
-                                visible: !backend.localOutput && !row.modelData.missing
-                                         && (busy || ["needed","failed"].includes(row.modelData.castStatus))
+                                visible: !row.modelData.missing
+                                         && (busy || !backend.localOutput && ["needed","failed"].includes(row.modelData.castStatus))
                                 text: busy ? qsTr("Cancel") : qsTr("Prepare")
                                 bordered: !busy; implicitHeight: 26; font.pixelSize: win.small
                                 Accessible.name: busy ? qsTr("Cancel preparing") : qsTr("Prepare for Chromecast")
@@ -694,7 +705,7 @@ ApplicationWindow {
                             Layout.fillWidth: true; implicitHeight: 34; radius: Math.min(4, theme.radius)
                             color: backend.cueIndex >= 0 ? Qt.alpha(theme.accent, .16) : Qt.alpha(theme.colors.foreground,.04)
                             Label {
-                                anchors.fill: parent; leftPadding: 10; rightPadding: 10; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                                anchors.fill: parent; leftPadding: 10; rightPadding: 10; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText
                                 text: backend.cueIndex >= 0 ? String(backend.cueIndex+1) + "  " + win.titleAt(backend.cueIndex) : win.titleAt(backend.cueIndex)
                                 font.weight: backend.cueIndex >= 0 ? Font.DemiBold : Font.Normal
                                 color: backend.cueItem.missing ? theme.colors.red : backend.cueIndex >= 0 ? theme.colors.foreground : theme.colors.light_foreground

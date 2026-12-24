@@ -57,6 +57,14 @@ QJsonObject QueueItem::json() const {
           {"volume", volume}, {"audio", audio}, {"subtitle", subtitle},
           {"aspect", aspect}};
 }
+QVariantMap QueueItem::row() const {
+  auto v = json().toVariantMap();
+  v["title"] = displayTitle();
+  v["missing"] = !QFileInfo(path).isReadable();
+  v["duration"] = duration;
+  v["tracks"] = tracks;
+  return v;
+}
 MediaQueue::MediaQueue(QObject *parent) : QObject(parent) {
   connect(
       &m_probe, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
@@ -125,14 +133,8 @@ int MediaQueue::index(const QString &id) const {
 }
 QVariantList MediaQueue::list() const {
   QVariantList out;
-  for (const auto &i : items) {
-    auto v = i.json().toVariantMap();
-    v["title"] = i.displayTitle();
-    v["missing"] = !QFileInfo(i.path).isReadable();
-    v["duration"] = i.duration;
-    v["tracks"] = i.tracks;
-    out << v;
-  }
+  for (const auto &i : items)
+    out << i.row();
   return out;
 }
 QJsonArray MediaQueue::json() const {

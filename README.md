@@ -135,8 +135,11 @@ Anything else is marked **Needs preparing for Chromecast** in the playlist.
 Chromecast-ready MP4 copy ahead of the screening, one file at a time; **Cancel**
 on a queued or converting row stops it. Closing Beam ends projection but not
 preparation: it keeps running without a window until the queued copies are
-written, then exits; opening Beam meanwhile brings that window back. If Beam is
-stopped anyway, unfinished items are queued again the next time it starts (a
+written, then exits; opening Beam or a file meanwhile brings that window back.
+Until then media keys cannot start playback, and a copy that fails is reported
+in a desktop notification. If Beam is
+stopped anyway, unfinished items are queued again the next time it starts with
+wireless output selected, never on a connected display (a
 copy that was cut off starts over). Nothing has to play first: compatible streams are copied, and only what the
 receiver cannot decode is re-encoded — with the GPU through VAAPI when available
 (several times real time), otherwise with libx264. Playing an unprepared file
