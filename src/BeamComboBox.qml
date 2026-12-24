@@ -12,7 +12,7 @@ ComboBox {
     font.family: "monospace"; font.pixelSize: theme.fontSize
     leftPadding: mirrored ? 28 : 10; rightPadding: mirrored ? 10 : 28; topPadding: 0; bottomPadding: 0
     contentItem: Text {
-        text: control.displayText; font: control.font; color: theme.colors.foreground
+        text: control.displayText; textFormat: Text.PlainText; font: control.font; color: theme.colors.foreground
         opacity: control.enabled ? 1 : .45
         verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
     }
@@ -43,7 +43,7 @@ ComboBox {
         width: ListView.view ? ListView.view.width : control.width; height: Math.max(28, Math.round(theme.fontSize * 2.33))
         highlighted: control.highlightedIndex === index
         contentItem: Text {
-            text: option.modelData; font: control.font; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            text: option.modelData; textFormat: Text.PlainText; font: control.font; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
             color: option.index === control.currentIndex ? theme.accent : theme.colors.foreground
         }
         background: Rectangle {
@@ -55,6 +55,9 @@ ComboBox {
         y: control.height + 4; width: Math.max(control.width, 180); padding: 2
         implicitHeight: Math.min(contentItem.implicitHeight + 4, 260)
         transformOrigin: Item.Top
+        // The window's Escape closes an open list before it stops anything.
+        onAboutToShow: control.ApplicationWindow.window.openMenu = control
+        onClosed: { const window = control.ApplicationWindow.window; if (window && window.openMenu === control) window.openMenu = null }
         enter: Transition { ParallelAnimation {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180 * control.motion; easing.type: Easing.Bezier; easing.bezierCurve: [.23, 1, .32, 1, 1, 1] }
             NumberAnimation { property: "scale"; from: .97; to: 1; duration: 180 * control.motion; easing.type: Easing.Bezier; easing.bezierCurve: [.23, 1, .32, 1, 1, 1] } } }

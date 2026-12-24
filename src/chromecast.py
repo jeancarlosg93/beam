@@ -3,6 +3,7 @@
 Only an explicitly played file is served, behind an unguessable URL. No directory
 listing, arbitrary paths, cue metadata, or controller screen is exposed.
 """
+import errno
 import json
 import ipaddress
 import mimetypes
@@ -135,6 +136,17 @@ class MediaHandler(BaseHTTPRequestHandler):
             return
 
 
+def await_receivers(devices):
+    """Up to 8 s, but at least 4 and not once the answers have stopped coming."""
+    seen = quiet = 0
+    for step in range(1, 33):
+        time.sleep(0.25)
+        quiet = quiet + 1 if len(devices) == seen else 0
+        seen = len(devices)
+        if seen and step >= 16 and quiet >= 8:
+            return
+
+
 class CastSession:
     def __init__(self, library, events):
         self.library, self.events = library, events
@@ -165,7 +177,7 @@ class CastSession:
             browser = self.library.CastBrowser(self.library.SimpleCastListener(lambda *_: None), zconf)
             browser.start_discovery()
             try:
-                time.sleep(8)  # Discovery is isolated from the Qt UI thread.
+                await_receivers(browser.devices)
                 devices = [self.library.get_cast_type(d, zconf) if d.cast_type is None else d
                            for d in list(browser.devices.values())]
                 emit("devices", devices=[dict(id=str(d.uuid), label=d.friendly_name or str(d.uuid))
@@ -187,8 +199,14 @@ class CastSession:
             address, on_link = local_address(self.cast.cast_info.host, adapters)
             interface = next((adapter.name for adapter in adapters for ip in adapter.ips
                               if ip.ip == address), None) if on_link else None
-            self.server = MediaServer((address, int(os.environ.get("BEAM_CAST_PORT", "45000"))),
-                                      on_link=on_link, interface=interface)
+            port = int(os.environ.get("BEAM_CAST_PORT", "45000"))
+            try:
+                self.server = MediaServer((address, port), on_link=on_link, interface=interface)
+            except OSError as error:
+                if error.errno != errno.EADDRINUSE:
+                    raise
+                raise RuntimeError(f"Port {port} is in use by another program. "
+                                   "Close it, or start Beam with another BEAM_CAST_PORT.") from error
             threading.Thread(target=self.server.serve_forever, daemon=True).start()
             # Fixed-volume receivers (TV over HDMI/CEC) answer volume requests with
             # an on-screen "use your remote" notice, so Beam leaves volume alone.
@@ -320,7 +338,7 @@ def main():
     try:
         import pychromecast
     except ImportError:
-        emit("error", message="Chromecast support is missing. Run bin/setup-chromecast from the Beam source folder.")
+        emit("error", message="Chromecast support is missing. Install PyChromecast (python-pychromecast).")
         return 1
     events = queue.Queue()
 

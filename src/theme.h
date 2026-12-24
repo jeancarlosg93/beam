@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QFileSystemWatcher>
+#include <QLocalSocket>
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
@@ -19,7 +20,9 @@ class Theme : public QObject {
     Q_PROPERTY(bool animations READ animations NOTIFY changed)
 
 public:
-    explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {});
+    // `events` is the path of Hyprland's event socket.
+    explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {},
+                   const QString &events = {});
     ~Theme() override;
 
     QVariantMap colors() const { return m_colors; }
@@ -51,4 +54,7 @@ private:
     bool m_animations = true;
     QProcess m_roundingProcess;
     QTimer m_roundingPoll, m_roundingTimeout;
+    QLocalSocket m_events;
+    QString m_eventsPath;
+    QByteArray m_eventsBuffer;
 };

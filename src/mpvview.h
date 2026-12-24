@@ -1,7 +1,9 @@
 #pragma once
 #include <QElapsedTimer>
 #include <QImage>
+#include <QPointer>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QTimer>
 #include <array>
 #include <atomic>
@@ -74,6 +76,7 @@ protected:
   QSGNode *updatePaintNode(QSGNode *node, UpdatePaintNodeData *) override;
   void geometryChange(const QRectF &now, const QRectF &before) override;
   void itemChange(ItemChange change, const ItemChangeData &data) override;
+  bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
   bool create();
@@ -91,6 +94,7 @@ private:
   void resizeTarget();
   void wakeRenderer();
   void renderLoop();
+  void updateHidden();
   mpv_handle *m_mpv = nullptr;
   mpv_render_context *m_render = nullptr;
   QString m_source, m_subtitle = "no", m_aspect = "preserve";
@@ -106,7 +110,9 @@ private:
   enum { Idle, Requested, Accepted, Started, Showing } m_stage = Idle;
   QElapsedTimer m_positionAge, m_timeAge, m_catchUpAge;
   int m_catchUpWait = 0; // Milliseconds; grows while catching up fails.
-  QTimer m_followTimer, m_holdTimer;
+  QTimer m_followTimer, m_holdTimer, m_pictureTimer;
+  std::atomic<bool> m_draining = false; // A visit to drainEvents is on its way.
+  std::atomic<bool> m_hidden = false;   // Nobody can see the window.
   std::thread m_thread;
   std::mutex m_mutex;
   std::condition_variable m_wake;
@@ -114,4 +120,5 @@ private:
   QSize m_target{640, 360};
   QImage m_image;
   int m_epoch = 0, m_imageEpoch = -1;
+  QPointer<QQuickWindow> m_window;
 };

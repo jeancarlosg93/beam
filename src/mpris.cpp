@@ -58,7 +58,6 @@ void MprisRoot::Quit() {
     });
 }
 bool BeamControl::Reopen(const QStringList &uris) {
-    if (!m_owner->backend->released()) return false;
     QList<QUrl> files;
     for (const auto &uri : uris) files << QUrl(uri);
     emit m_owner->raiseRequested();

@@ -2,11 +2,13 @@
 #include "castoutput.h"
 #include "castprep.h"
 #include "queue.h"
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QLocalSocket>
 #include <QObject>
 #include <QProcess>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
@@ -16,19 +18,23 @@ class Backend : public QObject {
   Q_PROPERTY(
       QString outputMode READ outputMode WRITE setOutputMode NOTIFY changed)
   Q_PROPERTY(bool localOutput READ localOutput NOTIFY changed)
-  Q_PROPERTY(QVariantList receivers READ receivers NOTIFY changed)
+  Q_PROPERTY(QVariantList receivers READ receivers NOTIFY receiversChanged)
   Q_PROPERTY(QString receiver READ receiver WRITE setReceiver NOTIFY changed)
   Q_PROPERTY(bool discovering READ discovering NOTIFY changed)
-  Q_PROPERTY(QVariantList playlist READ playlist NOTIFY playlistChanged)
+  // Rows for the playlist view. The clock, device lists and cue have signals of
+  // their own, so playing a video or editing a cue updates only what shows it.
+  Q_PROPERTY(QAbstractItemModel *queue READ queue CONSTANT)
+  Q_PROPERTY(int count READ count NOTIFY playlistChanged)
+  Q_PROPERTY(bool castPending READ castPending NOTIFY playlistChanged)
   // Of the Chromecast copy being made; its own signal, so progress never
   // rebuilds the playlist.
   Q_PROPERTY(double castProgress READ castProgress NOTIFY castProgressChanged)
-  Q_PROPERTY(QStringList screens READ screens NOTIFY changed)
-  Q_PROPERTY(QStringList screenLabels READ screenLabels NOTIFY changed)
+  Q_PROPERTY(QStringList screens READ screens NOTIFY screensChanged)
+  Q_PROPERTY(QStringList screenLabels READ screenLabels NOTIFY screensChanged)
   Q_PROPERTY(QString screen READ screen WRITE setScreen NOTIFY changed)
   Q_PROPERTY(int current READ current NOTIFY changed)
   Q_PROPERTY(int cueIndex READ cueIndex NOTIFY changed)
-  Q_PROPERTY(QVariantMap cueItem READ cueItem NOTIFY playlistChanged)
+  Q_PROPERTY(QVariantMap cueItem READ cueItem NOTIFY cueChanged)
   Q_PROPERTY(QString totalDuration READ totalDuration NOTIFY playlistChanged)
   Q_PROPERTY(QString playlistName READ playlistName NOTIFY changed)
   Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
@@ -36,7 +42,7 @@ class Backend : public QObject {
   Q_PROPERTY(bool playing READ playing NOTIFY changed)
   Q_PROPERTY(bool mediaActive READ mediaActive NOTIFY changed)
   Q_PROPERTY(bool ready READ ready NOTIFY changed)
-  Q_PROPERTY(double position READ position NOTIFY changed)
+  Q_PROPERTY(double position READ position NOTIFY positionChanged)
   Q_PROPERTY(double duration READ duration NOTIFY changed)
   Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY changed)
   Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY changed)
@@ -45,6 +51,7 @@ class Backend : public QObject {
   Q_PROPERTY(bool continuous READ continuous WRITE setContinuous NOTIFY changed)
   Q_PROPERTY(bool repeat READ repeat WRITE setRepeat NOTIFY changed)
   Q_PROPERTY(QString placeholder READ placeholder NOTIFY changed)
+  Q_PROPERTY(QUrl placeholderUrl READ placeholderUrl NOTIFY changed)
   Q_PROPERTY(QString error READ error NOTIFY changed)
   Q_PROPERTY(bool blackout READ blackout WRITE setBlackout NOTIFY changed)
   Q_PROPERTY(bool blackoutAudio READ blackoutAudio WRITE setBlackoutAudio NOTIFY
@@ -55,7 +62,7 @@ class Backend : public QObject {
   Q_PROPERTY(QVariantMap liveView READ liveView NOTIFY previewChanged)
   Q_PROPERTY(QString cuePreview READ cuePreview NOTIFY previewChanged)
   Q_PROPERTY(QString outputState READ outputState NOTIFY changed)
-  Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY changed)
+  Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY devicesChanged)
   Q_PROPERTY(
       QString audioDevice READ audioDevice WRITE setAudioDevice NOTIFY changed)
   Q_PROPERTY(bool audioDeviceAvailable READ audioDeviceAvailable NOTIFY changed)
@@ -65,6 +72,8 @@ public:
                    QObject *parent = nullptr);
   ~Backend() override;
   QVariantList playlist() const;
+  QAbstractItemModel *queue() { return &m_queue; }
+  bool castPending() const;
   int count() const { return m_queue.items.size(); }
   QString mediaPath(int index) const {
     return index >= 0 && index < count() ? m_queue.items[index].path
@@ -74,7 +83,7 @@ public:
     return index >= 0 && index < count() ? m_queue.items[index].displayTitle()
                                          : QString();
   }
-  QString mediaId(int index) const {
+  Q_INVOKABLE QString mediaId(int index) const {
     return index >= 0 && index < count() ? m_queue.items[index].id : QString();
   }
   Q_INVOKABLE void cue(int index);
@@ -116,6 +125,9 @@ public:
   bool continuous() const { return m_continuous; }
   bool repeat() const { return m_repeat; }
   QString placeholder() const { return m_placeholder; }
+  QUrl placeholderUrl() const {
+    return m_placeholder.isEmpty() ? QUrl() : QUrl::fromLocalFile(m_placeholder);
+  }
   QString error() const { return m_error; }
   bool blackout() const { return m_blackout; }
   bool blackoutAudio() const { return m_blackoutAudio; }
@@ -140,11 +152,14 @@ public:
   void setAudioDevices(const QVariantList &devices);
   void updateScreens(const QStringList &names, const QStringList &labels);
   Q_INVOKABLE void refreshAudioDevices();
+  // Adds media. A single Beam or M3U playlist is opened instead.
   Q_INVOKABLE void addFiles(const QList<QUrl> &urls);
   Q_INVOKABLE void chooseFiles(bool placeholder = false);
   Q_INVOKABLE void choosePlaylist(const QString &action);
   Q_INVOKABLE bool savePlaylist(const QString &path, bool m3u = false);
   Q_INVOKABLE bool loadPlaylist(const QString &path, bool discard = false);
+  // The playlist given to addFiles, once unsaved changes may be dropped.
+  Q_INVOKABLE void openWaiting();
   Q_INVOKABLE void setCueSetting(const QString &key, const QVariant &value);
   Q_INVOKABLE void resetCueSettings();
   Q_INVOKABLE void relinkCue(const QUrl &url);
@@ -158,6 +173,8 @@ public:
   Q_INVOKABLE void next();
   Q_INVOKABLE void previous();
   Q_INVOKABLE void seek(double seconds);
+  // Steps add up, however fast they come.
+  Q_INVOKABLE void seekBy(double seconds) { seek(m_position + seconds); }
   Q_INVOKABLE void move(int from, int to);
   Q_INVOKABLE void remove(int index);
   Q_INVOKABLE void shuffle();
@@ -179,9 +196,19 @@ public:
   // Its window is back. Until then nothing may reach the audience.
   void reclaimOutput();
   bool released() const { return m_released; }
+  // Writes a pending session now and waits for it.
+  void flushSession();
+  // Another Beam owns the session file: work normally, but never write it.
+  void leaveSessionAlone();
 signals:
   void changed();
+  void positionChanged();
   void playlistChanged();
+  void cueChanged();
+  void screensChanged();
+  void receiversChanged();
+  void devicesChanged();
+  void discardNeeded(); // openWaiting() waits for the operator's answer.
   void castProgressChanged();
   void previewChanged();
   void seeked(double seconds);
@@ -189,10 +216,21 @@ private slots:
   void portalResponse(uint response, const QVariantMap &results);
 
 private:
-  void command(const QJsonArray &args, const QString &purpose = {});
+  int command(const QJsonArray &args, const QString &purpose = {});
   void readMessages();
+  void readMessage(const QJsonObject &message);
+  void startLive(bool paused);
+  void loaded();
+  void learnedAboutLive(const QString &name, const QJsonValue &value);
+  void advance(const QString &problem = {});
+  bool playable(int index) const;
+  void clockTo(double seconds);
+  void playerStopped(int code, QProcess::ExitStatus status);
+  void checkPlayer();
+  void restoreSession();
   void standby();
   void save();
+  void writeSession();
   void edited();
   void refreshScreens();
   void fail(const QString &message);
@@ -202,6 +240,7 @@ private:
   void resetCuePreview();
   void updateLiveView();
   void openPicker(const QString &action);
+  void closePicker();
   // Re-queues preparations saved by an earlier session once each item's probe
   // says whether it still needs a copy.
   void resumePreparation();
@@ -216,6 +255,24 @@ private:
   QVariantList m_receivers;
   MediaQueue m_queue;
   QueueItem m_liveItem;
+  // The load the audience player was last asked for, and the one it is on.
+  // Events of any other load are news about something already replaced.
+  int m_loadRequest = 0;
+  qint64 m_entry = -1, m_startedEntry = -1;
+  bool m_loaded = false;
+  // After a seek the clock shows its target until the player gets there.
+  double m_seekTarget = -1;
+  QElapsedTimer m_seekAge, m_clockAge, m_readyAge, m_pickerAge;
+  QTimer m_clockTimer, m_healthTimer;
+  bool m_ending = false, m_unresponsive = false;
+  int m_silent = 0;   // Health questions without an answer.
+  int m_failures = 0; // Unplayable items in a row.
+  bool m_unattended = false; // Auto next chose the current item, not a person.
+  // Reopens the output where it was after the player crashed.
+  struct {
+    bool armed = false, playing = false, paused = false, blackout = false;
+    double position = 0;
+  } m_recovery;
   QStringList m_screens, m_screenLabels;
   QString m_screen, m_placeholder, m_error, m_stateFile, m_playlistFile,
       m_pickerAction;
@@ -223,12 +280,12 @@ private:
   double m_position = 0, m_duration = 0, m_speed = 1;
   bool m_media = false, m_paused = true, m_muted = false, m_dirty = false;
   bool m_desiredPaused = true, m_pendingPaused = false;
-  bool m_continuous = false, m_repeat = false, m_headless,
-       m_pickerPending = false;
+  bool m_continuous = false, m_repeat = false, m_headless;
   bool m_blackout = false, m_blackoutAudio = true, m_previewEnabled = false,
        m_testing = false;
   QString m_pendingId, m_audioDevice = "auto", m_cuePreview;
-  QString m_cuePath, m_cueToken, m_deviceWarning;
+  QString m_cuePath, m_cueToken, m_deviceWarning, m_waitingPlaylist,
+      m_portalPath;
   int m_retries = 0, m_requestId = 0, m_captureSequence = 0,
       m_liveSerial = 0;
   QHash<int, QString> m_requests;
@@ -238,5 +295,8 @@ private:
   QLocalSocket m_socket;
   QTimer m_connectTimer, m_cueTimer, m_identifyTimer;
   QTemporaryDir m_runtime;
-  QByteArray m_buffer, m_log;
+  QByteArray m_buffer, m_log, m_written;
+  QTimer m_saveTimer;
+  bool m_sessionBlocked = false;
+  QThreadPool m_writer; // One thread; last, so it finishes before the rest goes.
 };
