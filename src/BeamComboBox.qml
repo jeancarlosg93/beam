@@ -14,7 +14,7 @@ ComboBox {
     contentItem: Text {
         text: control.displayText; textFormat: Text.PlainText; font: control.font; color: theme.colors.foreground
         opacity: control.enabled ? 1 : .45
-        verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+        horizontalAlignment: Text.AlignLeft; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
     }
     indicator: Shape {
         x: control.mirrored ? 8 : control.width - 22; y: (control.height - 14) / 2; width: 14; height: 14
@@ -43,7 +43,7 @@ ComboBox {
         width: ListView.view ? ListView.view.width : control.width; height: Math.max(28, Math.round(theme.fontSize * 2.33))
         highlighted: control.highlightedIndex === index
         contentItem: Text {
-            text: option.modelData; textFormat: Text.PlainText; font: control.font; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            text: option.modelData; textFormat: Text.PlainText; font: control.font; elide: Text.ElideRight; horizontalAlignment: Text.AlignLeft; verticalAlignment: Text.AlignVCenter
             color: option.index === control.currentIndex ? theme.accent : theme.colors.foreground
         }
         background: Rectangle {
@@ -66,6 +66,7 @@ ComboBox {
             NumberAnimation { property: "scale"; to: .97; duration: 120 * control.motion } } }
         contentItem: ListView {
             clip: true; implicitHeight: contentHeight
+            LayoutMirroring.enabled: control.mirrored; LayoutMirroring.childrenInherit: true
             model: control.popup.visible ? control.delegateModel : null
             currentIndex: control.highlightedIndex
             ScrollIndicator.vertical: ScrollIndicator {}

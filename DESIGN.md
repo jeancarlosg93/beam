@@ -184,7 +184,7 @@ All sizes derive live from `theme.fontSize` (shell `base-size`); frontmatter val
 - **Heading** (600, base × 1.33): the "Beam" wordmark, the Settings drawer title, the Keyboard shortcuts dialog title.
 - **Title** (600, base × 1.17): dialog titles and the empty-playlist headline.
 - **Body** (400 or 600, base): controls, playlist titles (600 when cued or live), the monitor title lines, labels.
-- **Label** (600, max(11, base × .92), 1.2px tracking, uppercase): section labels (Playlist and Settings sections, in accent) and monitor labels (Cue, Output; muted when idle, accent on air, red on blackout). At the same size without the caps treatment it sets small text: paths, row durations, notes, compact tool buttons, keycaps, well badges and slate detail.
+- **Label** (600, max(11, base × .92), 1.2px tracking, uppercase by the rules of the language, no tracking where letters join as in Arabic and Hindi): section labels (Playlist and Settings sections, in accent) and monitor labels (Cue, Output; muted when idle, accent on air, red on blackout). At the same size without the caps treatment it sets small text: paths, row durations, notes, compact tool buttons, keycaps, well badges and slate detail.
 - **Slate** (600, base + 2): the one-message title centred in a monitor well; the BLACKOUT word is Bold (700) with 2px tracking.
 
 ### Named Rules
@@ -202,7 +202,11 @@ The monitor stage is three columns: Cue, a 76px Take column, Output, separated b
 
 Spacing runs in small steps: 4px inside tool rows, 6px between related controls and monitor parts, 8px between independent controls, 14 to 18px gutters, 22px between settings sections. The Settings drawer slides from the trailing edge, `min(440, window − 40)` wide; dialogs are centred, `min(460–500, window − 48)` wide.
 
-The whole layout mirrors for right-to-left languages (`LayoutMirroring` on the root, inherited by children); fills, progress bars, slider tracks, toggle knobs and combo indicators all flip with it.
+The whole layout mirrors for right-to-left languages (`LayoutMirroring` on the root, inherited by children, and again on the content of each popup, which does not inherit it): columns, the drawer's edge, the volume sliders, toggle knobs, combo indicators and the Take arrow, which always points from Cue to Output. Time does not mirror. The transport buttons, the cue scrubber, the timeline and the progress tracks run left to right in every language, as the Left and Right keys do.
+
+Titles, paths and device names keep the direction of their own letters but start on the layout's leading edge, with an explicit `AlignLeft` that mirroring flips.
+
+At the minimum width the words on controls stay whole in every language, and the information around them gives way: the playlist header drops its label, then the running time, then elides the name; the header dropdowns, the monitor detail and the Standby button elide; a long toggle label in Settings takes a second line.
 
 ### Named Rules
 **The Playlist Always Shows Rule.** Monitors give up height before the playlist loses its rows; the list keeps a 96px floor at the minimum window size.
@@ -277,7 +281,8 @@ When a cue or a playlist row is taken, a black card with a 2px accent border car
 - **Do** cap corners at `min(4, theme.radius)` and keep the Take disc, Play disc, status dots and slider knobs round.
 - **Do** keep monitor wells true black with white slate text and a strict 16:9 picture in every theme.
 - **Do** give each region at most one solid accent action; use bordered or borderless buttons for everything else.
-- **Do** mirror the layout for right-to-left languages, including fills, progress and knobs.
+- **Do** mirror the layout for right-to-left languages, including knobs, indicators and popups, and leave everything that shows time running left to right.
+- **Do** check a new control in the longest language at 620 × 540; `bin/test everyLanguageFits` does.
 
 ### Don't:
 - **Don't** add drop shadows; floating surfaces get the 2px accent border and the scrim.

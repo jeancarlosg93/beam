@@ -5,6 +5,7 @@
     "one": "%1 kendt · %n ukendt",
     "other": "%1 kendt · %n ukendte"
   },
+  "%1%": "%1%",
   "Add media": "Tilføj medier",
   "Add media…": "Tilføj medier…",
   "Another Beam is using the saved session, so changes in this window are not kept. Save a playlist to keep them.": "En anden Beam bruger den gemte session, så ændringer i dette vindue bevares ikke. Gem en afspilningsliste for at beholde dem.",
@@ -56,6 +57,7 @@
   "Could not prepare %1 for Chromecast: %2": "Kunne ikke forberede %1 til Chromecast: %2",
   "Could not save the playlist session. Check available disk space and permissions.": "Sessionen kunne ikke gemmes. Kontrollér ledig diskplads og tilladelser.",
   "Ctrl + Left / Right": "Ctrl + Venstre / Højre",
+  "Ctrl + O": "Ctrl + O",
   "Cue": "Klar",
   "Cue aspect": "Klargjort billedformat",
   "Cue audio track": "Klargjort lydspor",

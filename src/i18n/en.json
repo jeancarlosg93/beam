@@ -5,6 +5,7 @@
     "one": "%1 known · %n unknown",
     "other": "%1 known · %n unknown"
   },
+  "%1%": "%1%",
   "Add media": "Add media",
   "Add media…": "Add media…",
   "Another Beam is using the saved session, so changes in this window are not kept. Save a playlist to keep them.": "Another Beam is using the saved session, so changes in this window are not kept. Save a playlist to keep them.",
@@ -56,6 +57,7 @@
   "Could not prepare %1 for Chromecast: %2": "Could not prepare %1 for Chromecast: %2",
   "Could not save the playlist session. Check available disk space and permissions.": "Could not save the playlist session. Check available disk space and permissions.",
   "Ctrl + Left / Right": "Ctrl + Left / Right",
+  "Ctrl + O": "Ctrl + O",
   "Cue": "Cue",
   "Cue aspect": "Cue aspect",
   "Cue audio track": "Cue audio track",

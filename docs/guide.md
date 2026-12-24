@@ -10,6 +10,7 @@ Everything Beam does, in detail. The [README](../README.md) has the short versio
 - [Media controls and shortcuts](#media-controls-and-shortcuts)
 - [Command line](#command-line)
 - [Files, language and environment](#files-language-and-environment)
+- [Translations](#translations)
 - [Building, testing and packaging](#building-testing-and-packaging)
 
 ## Running a screening
@@ -158,7 +159,7 @@ beam --help
 
 Files are written atomically. A session file that turns out damaged is kept beside it as `session.json.damaged-…` before Beam starts a new one. Sessions from 0.1 and 0.2 open unchanged.
 
-Omarchy language changes reload live. English and Danish cover the whole interface; other languages fall back to English.
+Omarchy language changes reload live. The [languages Beam has](#translations) cover the whole interface; others fall back to English.
 
 | Variable | Effect |
 | --- | --- |
@@ -169,6 +170,32 @@ Omarchy language changes reload live. English and Danish cover the whole interfa
 | `BEAM_CAST_ENCODER=software` | Prepare copies without VAAPI |
 
 For testing, `BEAM_STATE_FILE`, `BEAM_LANGUAGE_FILE` and `BEAM_THEME_DIRECTORY` override source paths. `BEAM_CAPTURE=/absolute/file.png` captures the controller and exits; `BEAM_CAPTURE_COMPACT=1`, `BEAM_CAPTURE_PREVIEW=1`, `BEAM_CAPTURE_SETTINGS=1` and `BEAM_CAPTURE_SHORTCUTS=1` select what it shows.
+
+## Translations
+
+| Language | Catalog in `src/i18n` | | Language | Catalog in `src/i18n` |
+| --- | --- | --- | --- | --- |
+| Arabic | `ar` | | Japanese | `ja` |
+| Chinese (Simplified) | `zh-CN` | | Korean | `ko` |
+| Chinese (Traditional) | `zh-TW` | | Polish | `pl` |
+| Danish | `da` | | Portuguese (Brazil) | `pt-BR` |
+| Dutch | `nl` | | Portuguese (Portugal) | `pt` |
+| French | `fr` | | Russian | `ru` |
+| German | `de` | | Spanish | `es` |
+| Hindi | `hi` | | Turkish | `tr` |
+| Indonesian | `id` | | Ukrainian | `uk` |
+| Italian | `it` | | Vietnamese | `vi` |
+
+A catalog is a JSON file from the English text to the translation. Counted texts have one form for each plural of the language. To correct one, edit the file and open a pull request, or [open an issue](https://github.com/jeancarlosg93/beam/issues) with the better wording.
+
+To add a language:
+
+1. Copy `src/i18n/en.json` to `src/i18n/CODE.json`, with the code from `omarchy language list`, and translate the values. A catalog without a region, such as `es`, serves every region of the language.
+2. List it in `src/resources.qrc`.
+3. Translate the entries in `pkgbuild/beam.desktop` and the metainfo and MIME files beside it.
+4. Run `bin/test`. It finds missing texts, placeholders and plural forms, and words that do not fit the smallest window.
+
+To see a language without changing the desktop's, write its code to a file and start Beam with `BEAM_LANGUAGE_FILE` set to that file.
 
 ## Building, testing and packaging
 
@@ -185,7 +212,7 @@ Building needs a C++17 compiler, make, pkg-config, Qt 6 base, declarative, Wayla
 
 The version is written in `beam.pro`.
 
-`bin/test` uses generated media, a private session bus and headless mpv to verify cue/live separation, identities, persistence and migration, device/track/aspect/volume settings, blackout, preview cleanup, display recovery, MPRIS and QML keyboard/mouse reorder. Each test runs in its own process with its own home and bus, a few at a time. Separate checks cover the finished program (single instance, signals, crashes, nothing left running), the translations, and display setup against temporary configurations. GitHub CI builds and runs all of it on Arch Linux.
+`bin/test` uses generated media, a private session bus and headless mpv to verify cue/live separation, identities, persistence and migration, device/track/aspect/volume settings, blackout, preview cleanup, display recovery, MPRIS and QML keyboard/mouse reorder. Each test runs in its own process with its own home and bus, a few at a time. Separate checks cover the finished program (single instance, signals, crashes, nothing left running), the translations, every language in the smallest window, and display setup against temporary configurations. GitHub CI builds and runs all of it on Arch Linux.
 
 Chromecast tests run offline: a synthetic helper verifies the driver protocol, process failures and reconnects; Python tests cover discovery filtering, connection setup, playback controls, load failures, status isolation, cleanup, LAN address selection and private HTTP media serving. Run them alone with `python3 tests/chromecast_test.py`; neither PyChromecast nor a receiver is needed.
 

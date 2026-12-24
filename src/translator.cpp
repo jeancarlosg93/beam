@@ -80,15 +80,34 @@ QLocale Translator::formatLocale(const QString &language) {
     return QLocale(language);
 }
 
+bool Translator::joined() const {
+    const auto script = QLocale().script();
+    return script == QLocale::ArabicScript || script == QLocale::DevanagariScript || script == QLocale::BengaliScript;
+}
+
+// Qt reads a line in the direction of its first letter. A sentence that opens
+// with a name (Chromecast, or a file put in for %1) would turn around, so in a
+// right-to-left language it starts with a mark that says which way it runs.
+QString Translator::directed(const QString &text) {
+    bool name = false;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const auto direction = text[i].direction();
+        if (direction == QChar::DirR || direction == QChar::DirAL)
+            return name ? QChar(0x200F) + text : text;
+        name |= direction == QChar::DirL || text[i] == '%';
+    }
+    return text; // Nothing in it reads from the right.
+}
+
 QString Translator::translate(const char *, const char *sourceText, const char *, int n) const {
     // A null string tells Qt there is no translation, so it shows the English.
     const QJsonValue value = m_strings.value(QString::fromUtf8(sourceText));
     if (value.isString())
-        return value.toString();
+        return directed(value.toString());
     if (value.isObject()) {
         const QJsonObject forms = value.toObject();
         const QString form = forms.value(n < 0 ? "other" : pluralCategory(m_language, n)).toString();
-        return form.isEmpty() ? forms.value("other").toString() : form;
+        return directed(form.isEmpty() ? forms.value("other").toString() : form);
     }
     return {};
 }

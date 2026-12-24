@@ -17,12 +17,19 @@
 class Translator : public QTranslator {
     Q_OBJECT
     Q_PROPERTY(QString language READ language NOTIFY changed)
+    // Whether letters join along the line, as in Arabic and Hindi. Tracking
+    // pulls such words apart, so labels that use it elsewhere leave it out.
+    Q_PROPERTY(bool joined READ joined NOTIFY changed)
 
 public:
     explicit Translator(const QString &languageFile = {}, const QString &catalogDirectory = ":/i18n",
                         QObject *parent = nullptr);
 
     QString language() const { return m_language; }
+    bool joined() const;
+    // Capitals by the rules of the language: i becomes İ in Turkish. Qt's own
+    // font.capitalization knows only the English ones.
+    Q_INVOKABLE QString upper(const QString &text) const { return QLocale().toUpper(text); }
     bool isEmpty() const override { return m_strings.isEmpty(); }
     QString translate(const char *context, const char *sourceText, const char *disambiguation = nullptr,
                       int n = -1) const override;
@@ -30,6 +37,7 @@ public:
     static QString readLanguage(const QString &path);
     static QString pluralCategory(const QString &language, long long count);
     static QLocale formatLocale(const QString &language);
+    static QString directed(const QString &text);
 
 signals:
     void changed();

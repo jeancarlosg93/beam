@@ -124,7 +124,7 @@ Try it with your screen, speakers or Chromecast before people arrive.
 - Beam plays local files; web addresses are not supported.
 - Blackout, standby images, speed, track choice and aspect work on connected displays, not on Chromecast.
 - The automated tests use a headless player, a virtual display and a simulated Chromecast. A real receiver was last tried with an earlier version, in October 2026.
-- The interface is in English and Danish.
+- Beam speaks the language you pick in Omarchy: English, Arabic, Chinese (Simplified and Traditional), Danish, Dutch, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Portugal and Brazil), Russian, Spanish, Turkish, Ukrainian or Vietnamese. Any other shows English. Does something read wrong in yours? [Corrections](docs/guide.md#translations) are welcome.
 
 The [guide](docs/guide.md) explains every setting, the command line, the files Beam keeps, and how to build, test and package it. Found a problem? [Open an issue](https://github.com/jeancarlosg93/beam/issues).
 
