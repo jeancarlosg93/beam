@@ -26,10 +26,14 @@ def git(*command):
 version = re.search(r'^VERSION = (\S+)$', (root / 'beam.pro').read_text(), re.M)[1]
 template = (root / 'pkgbuild/PKGBUILD').read_text()
 metainfo = (root / 'pkgbuild/io.github.jeancarlosg93.beam.metainfo.xml').read_text()
+# The install commands people copy name the version they download.
+outdated = [name for name in ('README.md', 'omarchy-app.toml')
+            if set(re.findall(r'releases/download/v([^/]+)/beam-(.+?)-1-', (root / name).read_text())) != {(version, version)}]
 problems = [message for wrong, message in (
     (f'\npkgver={version}\n' not in template, 'pkgbuild/PKGBUILD has another pkgver'),
     (re.search(r'<release version="([^"]+)"', metainfo)[1] != version, 'the metainfo does not list it as the newest release'),
     (not (root / f'docs/release-{version}.md').is_file(), f'docs/release-{version}.md is missing'),
+    (outdated, f'the install command is for another version in {" and ".join(outdated)}'),
     (git('status', '--porcelain', '--untracked-files=no').strip(), 'there are uncommitted changes'),
 ) if wrong]
 if problems:
