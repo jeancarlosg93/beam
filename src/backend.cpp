@@ -183,7 +183,7 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
   m_process.setProcessChannelMode(QProcess::MergedChannels);
   m_process.setStandardInputFile(QProcess::nullDevice());
   connect(&m_process, &QProcess::readyReadStandardOutput, this, [this] {
-    m_log = (m_log + m_process.readAllStandardOutput()).right(1500);
+    playerSaid(m_process.readAllStandardOutput());
   });
   connect(&m_process, &QProcess::errorOccurred, this,
           [this](QProcess::ProcessError e) {
@@ -263,7 +263,7 @@ void Backend::restoreSession() {
                    .arg(m_stateFile)
              : tr("The saved session was damaged, so Beam starts empty. The old "
                   "file was kept as %1.")
-                   .arg(kept));
+                   .arg(QString(kept).replace(QDir::homePath() + "/", "~/")));
     return;
   }
   const auto o = document.object();
@@ -309,6 +309,16 @@ void Backend::fail(const QString &s) {
   m_error = s;
   emit changed();
 }
+// Errors only. Most are kept to explain a later crash, but a video that plays
+// without its sound has to be known at once.
+void Backend::playerSaid(const QByteArray &text) {
+  m_log = (m_log + text).right(1500);
+  if (!m_log.contains("-> no sound"))
+    return;
+  m_log.clear();
+  fail(tr("There is no sound, because the audio output could not be opened. "
+          "Choose another one in Settings."));
+}
 // The player ended by itself. After a crash the output opens again where it
 // was, once; one that keeps crashing stays closed.
 void Backend::playerStopped(int code, QProcess::ExitStatus status) {
@@ -343,9 +353,11 @@ void Backend::playerStopped(int code, QProcess::ExitStatus status) {
     fail(at.isEmpty()
              ? tr("The output stopped unexpectedly and was opened again. %1")
                    .arg(detail)
+                   .trimmed()
              : tr("The output stopped unexpectedly and was opened again at %1. "
                   "%2")
-                   .arg(at, detail));
+                   .arg(at, detail)
+                   .trimmed());
   } else if (crashed)
     fail(tr("mpv exited unexpectedly: %1").arg(detail));
   emit changed();
@@ -742,6 +754,7 @@ void Backend::startLive(bool paused) {
   m_position = m_duration = 0;
   m_seekTarget = -1;
   m_entry = -1;
+  m_log.clear();
   command({"set_property", "pause", paused});
   updateLiveView();
   // Per-load options are applied atomically before the first decoded frame.
@@ -1690,14 +1703,13 @@ void Backend::portalResponse(uint response, const QVariantMap &results) {
   else if (m_pickerAction == "save" || m_pickerAction == "export") {
     const bool m3u = m_pickerAction == "export";
     QString path = url.toLocalFile();
-    // Named without an ending it could not be told apart later. The picker has
-    // only asked about replacing the name as typed.
+    // Without its ending it could not be told apart later. The picker has only
+    // asked about replacing the name as typed.
     const QString full = path + (m3u ? ".m3u8" : ".beam");
-    if (QFileInfo(path).suffix().isEmpty() && !QFile::exists(full))
+    if (!isPlaylist(path) && !QFile::exists(path) && !QFile::exists(full))
       path = full;
     savePlaylist(path, m3u);
-  }
-  else
+  } else
     loadPlaylist(url.toLocalFile(), m_pickerAction == "open-discard");
 }
 void Backend::identifyDisplays() {

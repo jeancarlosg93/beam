@@ -6,6 +6,9 @@
 #include <QFile>
 #include <QElapsedTimer>
 #include <QAbstractItemModelTester>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
 #include <QImage>
 #include <QLocalServer>
 #include <QJsonDocument>
@@ -22,6 +25,36 @@
 #include <QScopeGuard>
 #include <csignal>
 #include <functional>
+// Stands in for the desktop's file picker.
+class FakePortal : public QObject {
+  Q_OBJECT
+  Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.FileChooser")
+public:
+  QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "portal");
+  QStringList asked;
+  QString request;
+  QVariantMap options;
+  void answer(const QStringList &files, uint response = 0) {
+    QStringList uris;
+    for (const auto &file : files)
+      uris << QUrl::fromLocalFile(file).toString(QUrl::FullyEncoded);
+    auto signal = QDBusMessage::createSignal(request, "org.freedesktop.portal.Request", "Response");
+    signal << response << QVariantMap{{"uris", uris}};
+    bus.send(signal);
+  }
+public slots:
+  QDBusObjectPath OpenFile(const QString &, const QString &, const QVariantMap &o, const QDBusMessage &m) { return take("open", o, m); }
+  QDBusObjectPath SaveFile(const QString &, const QString &, const QVariantMap &o, const QDBusMessage &m) { return take("save", o, m); }
+
+private:
+  QDBusObjectPath take(const QString &what, const QVariantMap &o, const QDBusMessage &message) {
+    asked << what;
+    options = o;
+    request = "/org/freedesktop/portal/desktop/request/" + message.service().mid(1).replace('.', '_') + "/" +
+              o["handle_token"].toString();
+    return QDBusObjectPath(request);
+  }
+};
 class BeamTests : public QObject {
   Q_OBJECT
   QTemporaryDir dir;
@@ -1346,6 +1379,48 @@ private slots:
     QVERIFY(!b.savePlaylist(multi));
     QCOMPARE(QFileInfo(multi).size(), size);
   }
+  void filePicker() {
+    Backend b(dir.filePath("picker.json"), true);
+    FakePortal portal;
+    QVERIFY(portal.bus.registerObject("/org/freedesktop/portal/desktop", &portal, QDBusConnection::ExportAllSlots));
+    QVERIFY(portal.bus.registerService("org.freedesktop.portal.Desktop"));
+    b.chooseFiles();
+    b.chooseFiles(); // A double click opens one picker.
+    QTRY_COMPARE(portal.asked.size(), 1);
+    QVERIFY(portal.options["multiple"].toBool());
+    portal.answer({video, multi});
+    QTRY_COMPARE(b.count(), 2);
+    QCOMPARE(b.m_queue.items[1].path, multi); // Spaces and accents survive.
+    b.choosePlaylist("save");
+    QTRY_COMPARE(portal.asked, QStringList({"open", "save"}));
+    portal.answer({}, 1); // Cancelled.
+    QTest::qWait(50);
+    QVERIFY(b.dirty());
+    b.choosePlaylist("save");
+    QTRY_COMPARE(portal.asked.size(), 3);
+    portal.answer({dir.filePath("Festival 2.5")});
+    QTRY_VERIFY(!b.dirty());
+    QVERIFY(QFile::exists(dir.filePath("Festival 2.5.beam")) && !QFile::exists(dir.filePath("Festival 2.5")));
+    // A picker that never answers does not disable the buttons for good, and
+    // its late answer is ignored.
+    b.choosePlaylist("open");
+    QTRY_COMPARE(portal.asked.size(), 4);
+    const QString lost = portal.request;
+    QTest::qWait(1050);
+    b.choosePlaylist("image");
+    QTRY_COMPARE(portal.asked.size(), 5);
+    const QString live = std::exchange(portal.request, lost);
+    portal.answer({"/nonexistent.beam"});
+    QTest::qWait(100);
+    QVERIFY(b.error().isEmpty());
+    portal.request = live;
+    const QString still = dir.filePath("standby #1.png");
+    QImage image(16, 9, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    QVERIFY(image.save(still));
+    portal.answer({still});
+    QTRY_COMPARE(b.placeholder(), still);
+  }
   // An operator acts while old news is still on the wire: the end of the last
   // video must not stop the one just started, nor may quick seeks be lost.
   void lateNewsAndQuickHands() {
@@ -1450,6 +1525,13 @@ private slots:
     QVERIFY(b.mediaActive() && !b.playing() && b.blackout() && !b.error().isEmpty());
     QTRY_VERIFY_WITH_TIMEOUT(qAbs(property(b, "time-pos").toDouble() - 3) < .3, 3000);
     QCOMPARE(property(b, "pause").toBool(), true);
+    // Playing without sound is not left for the audience to notice.
+    b.dismissError();
+    b.playerSaid("[ffmpeg/video] h264: some harmless complaint\n");
+    QVERIFY(b.error().isEmpty());
+    b.playerSaid("[ao] Failed to initialize audio driver 'x'\nCould not open/initialize ");
+    b.playerSaid("audio device -> no sound.\n");
+    QVERIFY(!b.error().isEmpty());
     // Ending on purpose stays ended.
     b.endProjection();
     QTest::qWait(300);

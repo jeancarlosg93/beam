@@ -225,6 +225,7 @@ private:
   void advance(const QString &problem = {});
   bool playable(int index) const;
   void clockTo(double seconds);
+  void playerSaid(const QByteArray &text);
   void playerStopped(int code, QProcess::ExitStatus status);
   void checkPlayer();
   void restoreSession();

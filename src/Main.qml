@@ -429,7 +429,7 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true; Layout.preferredHeight: 44; Layout.leftMargin: 18; Layout.rightMargin: 14; spacing: 8
                 SectionLabel { text: qsTr("Playlist") }
-                Label { text: backend.playlistName + (backend.dirty ? " *" : ""); textFormat: Text.PlainText; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: implicitWidth; Layout.fillWidth: true }
+                Label { text: backend.playlistName + (backend.dirty ? " *" : ""); textFormat: Text.PlainText; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: Math.ceil(implicitWidth) + 1; Layout.fillWidth: true }
                 Label { text: backend.totalDuration; color: theme.colors.light_foreground; Layout.minimumWidth: implicitWidth; font.features: { "tnum": 1 } }
                 Item { Layout.fillWidth: true }
                 BeamButton {
@@ -637,7 +637,7 @@ ApplicationWindow {
                         Behavior on y { enabled: queue.settling; NumberAnimation { duration: 120 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
                         color: theme.colors.background; border.width: 2; border.color: theme.accent
                         RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 4; anchors.rightMargin: 12; spacing: 14
+                            anchors.fill: parent; anchors.leftMargin: 4; anchors.rightMargin: 12; spacing: 40 // Titles stay in line.
                             Item {
                                 implicitWidth: 26; Layout.fillHeight: true
                                 Grid { anchors.centerIn: parent; columns: 2; spacing: 3; Repeater { model: 6; Rectangle { width: 3; height: 3; radius: 1.5; color: theme.accent } } }

@@ -181,6 +181,7 @@
   "The output stopped unexpectedly and was opened again. %1": "The output stopped unexpectedly and was opened again. %1",
   "The saved session was damaged, so Beam starts empty. The old file was kept as %1.": "The saved session was damaged, so Beam starts empty. The old file was kept as %1.",
   "The selected output is unavailable. Choose a connected display.": "The selected output is unavailable. Choose a connected display.",
+  "There is no sound, because the audio output could not be opened. Choose another one in Settings.": "There is no sound, because the audio output could not be opened. Choose another one in Settings.",
   "This is not a supported Beam playlist (version 2).": "This is not a supported Beam playlist (version 2).",
   "This playlist lists no local media.": "This playlist lists no local media.",
   "This receiver’s volume is set with the TV remote.": "This receiver’s volume is set with the TV remote.",

@@ -181,6 +181,7 @@
   "The output stopped unexpectedly and was opened again. %1": "Udgangen stoppede uventet og blev åbnet igen. %1",
   "The saved session was damaged, so Beam starts empty. The old file was kept as %1.": "Den gemte session var beskadiget, så Beam starter tom. Den gamle fil blev bevaret som %1.",
   "The selected output is unavailable. Choose a connected display.": "Den valgte udgang er utilgængelig. Vælg en tilsluttet skærm.",
+  "There is no sound, because the audio output could not be opened. Choose another one in Settings.": "Der er ingen lyd, fordi lydudgangen ikke kunne åbnes. Vælg en anden i Indstillinger.",
   "This is not a supported Beam playlist (version 2).": "Dette er ikke en understøttet Beam-afspilningsliste (version 2).",
   "This playlist lists no local media.": "Denne afspilningsliste indeholder ingen lokale medier.",
   "This receiver’s volume is set with the TV remote.": "Modtagerens lydstyrke styres med tv’ets fjernbetjening.",
