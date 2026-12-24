@@ -5,6 +5,7 @@
 #include "translator.h"
 #include <QFile>
 #include <QElapsedTimer>
+#include <QFontMetricsF>
 #include <QAbstractItemModelTester>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -1767,8 +1768,17 @@ private slots:
   }
   // Every control shows all its words in every language, in the smallest window.
   void everyLanguageFits() {
+    QFont font("monospace");
+    font.setPixelSize(100);
+    QVERIFY2(QFontMetricsF(font).horizontalAdvance('i') < 90,
+             "There are no fonts, so every letter is a square; install the ones in .github/workflows/check.yml.");
     Backend b(dir.filePath("fits.json"), true);
-    Theme theme(dir.filePath("no-theme"));
+    // Without animations, which would show the last language a little longer.
+    const QString hyprctl = dir.filePath("still");
+    QVERIFY(write(hyprctl, "#!/bin/sh\necho '{\"option\":\"animations:enabled\",\"bool\":false}'\n"));
+    QVERIFY(QFile::setPermissions(hyprctl, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    Theme theme(dir.filePath("no-theme"), nullptr, hyprctl, dir.filePath("no-events"));
+    QTRY_VERIFY(!theme.animations());
     const QString file = dir.filePath("fits");
     QVERIFY(write(file, "en\n"));
     Translator translator(file);
@@ -1807,6 +1817,18 @@ private slots:
       for (auto *child : item->childItems())
         look(child, where);
     };
+    // Whether each monitor's title, which fades from one text to the next, has the new one.
+    const auto settled = [&] {
+      for (const auto *title : window->findChildren<QQuickItem *>("slateTitle")) {
+        const auto *well = title->parentItem();
+        while (well && !well->property("slateTitle").isValid())
+          well = well->parentItem();
+        if (!well || well->property("slateTitle") != title->property("text"))
+          return false;
+      }
+      return true;
+    };
+    QCOMPARE(window->findChildren<QQuickItem *>("slateTitle").size(), 2);
     const auto catalogs = QDir(":/i18n").entryList({"*.json"});
     QVERIFY(catalogs.size() > 2);
     const auto lookEverywhere = [&](const QString &mode, const QString &name) {
@@ -1821,6 +1843,7 @@ private slots:
         QVERIFY(write(file, code.toUtf8() + "\n"));
         QTRY_COMPARE(translator.language(), code);
         QTest::qWait(20);
+        QTRY_VERIFY(settled());
         look(popup ? popup->property("contentItem").value<QQuickItem *>() : window->contentItem(),
              code + " " + mode + " " + name);
       }
