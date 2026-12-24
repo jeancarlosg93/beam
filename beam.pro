@@ -33,6 +33,6 @@ metainfo.files = pkgbuild/$${APP_ID}.metainfo.xml
 metainfo.path = $$PREFIX/share/metainfo
 mime.extra = install -Dm644 $$PWD/pkgbuild/$${APP_ID}.mime.xml $(INSTALL_ROOT)$$PREFIX/share/mime/packages/$${APP_ID}.xml
 mime.path = $$PREFIX/share/mime/packages
-license.files = LICENSE
+license.files = LICENSE THIRD_PARTY.md
 license.path = $$PREFIX/share/licenses/beam
 INSTALLS += target desktop icon metainfo mime license

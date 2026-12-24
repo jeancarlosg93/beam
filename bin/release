@@ -71,7 +71,7 @@ for before, after in (
 # makepkg uses the archive beside the recipe, so nothing is downloaded.
 subprocess.run(['makepkg', '--force', '--nodeps', '--cleanbuild'], cwd=out, check=True,
                env={**os.environ, 'SOURCE_DATE_EPOCH': str(epoch)})
-assets = [archive, *sorted(out.glob(f'beam-*{version}-*.pkg.tar.*'))]
+assets = [archive, *sorted(out.glob(f'beam-{version}-*.pkg.tar.*'))]
 (out / 'SHA256SUMS').write_text(''.join(
     f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in assets))
 print(f'Beam {version} is prepared in {out}; publishing it is a separate, explicit step.')

@@ -1,6 +1,6 @@
 # Beam 0.3.0
 
-A release about trust: Beam should be the part of a screening nobody has to think about.
+Beam runs a screening from one window: the audience sees only the video, fullscreen on the display you choose, while you cue the next one in private. This is its first published release, and it is about trust: Beam should be the part of a screening nobody has to think about.
 
 ## Reliability
 
@@ -48,8 +48,15 @@ A playlist from someone else could make the private preview overwrite files, by 
 - `beam --help` and `beam --version` work without a display.
 - `bin/build` honours `CXXFLAGS`, `LDFLAGS` and `PREFIX`; `bin/release` only packages committed files and checks that the version agrees everywhere.
 
-## Updating
+## Installing and updating
 
-Build and install the new source with `bin/install --user`, or install the package with `sudo pacman -U beam-0.3.0-1-<arch>.pkg.tar.zst`. Sessions and playlists from 0.1 and 0.2 open unchanged.
+On Omarchy or Arch Linux (x86_64), up to date with Qt 6.12:
+
+```sh
+curl -LO https://github.com/jeancarlosg93/beam/releases/download/v0.3.0/beam-0.3.0-1-x86_64.pkg.tar.zst
+sudo pacman -U beam-0.3.0-1-x86_64.pkg.tar.zst
+```
+
+On aarch64, or to build it yourself, use `bin/install` or `bin/install --user` from the source, or `makepkg -si` with the `PKGBUILD` below. A copy in `~/.local` from `bin/install --user` comes before the packaged one, so remove it if you switch. Sessions and playlists from 0.1 and 0.2 open unchanged.
 
 Automated checks use a headless player, a virtual display and a simulated receiver. Check picture, sound and Chromecast with the equipment you will use before relying on them.

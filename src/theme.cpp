@@ -1,4 +1,4 @@
-// Theme watching follows Omacut (MIT, David Heinemeier Hansson).
+// Adapted from Omacut (MIT, David Heinemeier Hansson); see THIRD_PARTY.md.
 #include "theme.h"
 #include "childprocess.h"
 
