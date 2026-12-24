@@ -16,3 +16,9 @@ screenshots = [
 [linux.x86_64]
 asset = "beam-{version}-*-x86_64.pkg.tar.zst"
 exec = "usr/bin/beam"
+
+# Not published yet. Declared so the store does not take the source archive
+# for an app on ARM.
+[linux.aarch64]
+asset = "beam-{version}-*-aarch64.pkg.tar.zst"
+exec = "usr/bin/beam"
