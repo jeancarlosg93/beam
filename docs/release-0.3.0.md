@@ -50,13 +50,19 @@ A playlist from someone else could make the private preview overwrite files, by 
 
 ## Installing and updating
 
-On Omarchy or Arch Linux (x86_64), up to date with Qt 6.12:
+On Omarchy (x86_64), up to date with Qt 6.12. It goes into `~/.local`, so it needs no admin rights:
+
+```sh
+mkdir -p ~/.local && curl -fL https://github.com/jeancarlosg93/beam/releases/download/v0.3.0/beam-0.3.0-1-$(uname -m).pkg.tar.zst | tar --zstd -xf - -C ~/.local --strip-components=1 --keep-directory-symlink --no-overwrite-dir usr
+```
+
+Or with pacman, which installs for every user and brings mpv and Qt along on Arch Linux without Omarchy:
 
 ```sh
 curl -LO https://github.com/jeancarlosg93/beam/releases/download/v0.3.0/beam-0.3.0-1-x86_64.pkg.tar.zst
 sudo pacman -U beam-0.3.0-1-x86_64.pkg.tar.zst
 ```
 
-On aarch64, or to build it yourself, use `bin/install` or `bin/install --user` from the source, or `makepkg -si` with the `PKGBUILD` below. A copy in `~/.local` from `bin/install --user` comes before the packaged one, so remove it if you switch. Sessions and playlists from 0.1 and 0.2 open unchanged.
+On aarch64, or to build it yourself, use `bin/install` or `bin/install --user` from the source, or `makepkg -si` with the `PKGBUILD` below. A copy in `~/.local` comes before the packaged one, so remove it if you switch. Sessions and playlists from 0.1 and 0.2 open unchanged.
 
 Automated checks use a headless player, a virtual display and a simulated receiver. Check picture, sound and Chromecast with the equipment you will use before relying on them.
