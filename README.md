@@ -42,16 +42,36 @@ Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, 
 
 ## Install
 
-On Omarchy or Arch Linux (x86_64), download the package and install it:
+On Omarchy (x86_64). It goes into `~/.local`, so it needs no admin rights:
+
+```sh
+mkdir -p ~/.local && curl -fL https://github.com/jeancarlosg93/beam/releases/download/v0.3.0/beam-0.3.0-1-$(uname -m).pkg.tar.zst | tar --zstd -xf - -C ~/.local --strip-components=1 --keep-directory-symlink --no-overwrite-dir usr
+```
+
+Then open **Beam** from the launcher. Omarchy already has everything Beam needs; update your system first if its Qt is older than 6.12. To update Beam, run the command of the newer release.
+
+Two optional extras:
+
+```sh
+# Offer Beam for videos and playlists in the file manager
+update-desktop-database ~/.local/share/applications; update-mime-database ~/.local/share/mime
+
+# Play to a Chromecast
+sudo pacman -S python-pychromecast
+```
+
+### Other ways
+
+**OmaStore** also installs without admin rights, and keeps Beam up to date: search for **Beam** in [OmaStore](https://github.com/KitsuneForgering/OmaStore).
+
+**pacman** installs for every user and brings mpv and Qt along, which suits Arch Linux without Omarchy:
 
 ```sh
 curl -LO https://github.com/jeancarlosg93/beam/releases/download/v0.3.0/beam-0.3.0-1-x86_64.pkg.tar.zst
 sudo pacman -U beam-0.3.0-1-x86_64.pkg.tar.zst
 ```
 
-Then open **Beam** from the launcher. The package is built against Qt 6.12, so update your system first if it is older. Checksums are on the [release page](https://github.com/jeancarlosg93/beam/releases/latest).
-
-To build it yourself, also on aarch64:
+**From source**, also on aarch64:
 
 ```sh
 sudo pacman -S --needed base-devel git qt6-base qt6-declarative qt6-wayland qt6-svg mpv ffmpeg xdg-desktop-portal
@@ -60,11 +80,21 @@ cd beam
 bin/install --user      # into ~/.local; plain bin/install makes a pacman package
 ```
 
-Beam is also set up for [OmaStore](https://github.com/KitsuneForgering/OmaStore), which installs it without `sudo` and keeps it up to date: search for **Beam** there.
-
-For Chromecast, add `sudo pacman -S python-pychromecast`.
+Use one way at a time: a copy in `~/.local` is started before one from pacman. Checksums are on the [release page](https://github.com/jeancarlosg93/beam/releases/latest).
 
 Beam needs a Wayland desktop. It is developed on Omarchy with Hyprland; other desktops have not been tried.
+
+### Remove
+
+With pacman, `sudo pacman -R beam`. From `~/.local`:
+
+```sh
+cd ~/.local && rm -r bin/beam share/licenses/beam share/applications/beam.desktop \
+  share/icons/hicolor/scalable/apps/beam.svg share/mime/packages/io.github.jeancarlosg93.beam.xml \
+  share/metainfo/io.github.jeancarlosg93.beam.metainfo.xml
+```
+
+Your playlist and settings stay in `~/.local/share/beam` until you delete that folder.
 
 ## First screening
 
