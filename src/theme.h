@@ -1,3 +1,4 @@
+// Adapted from Omacut (MIT, David Heinemeier Hansson); see THIRD_PARTY.md.
 #pragma once
 
 #include <QFileSystemWatcher>
