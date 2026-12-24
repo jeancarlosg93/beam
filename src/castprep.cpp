@@ -111,7 +111,7 @@ void CastPrep::enqueue(const QueueItem &item) {
   job.id = item.id;
   job.input = item.path;
   job.output = output(item);
-  job.title = QFileInfo(item.path).completeBaseName();
+  job.title = item.displayTitle();
   job.duration = item.duration;
   job.copyVideo = item.castVideoOk;
   job.copyAudio = item.castAudioOk;

@@ -940,6 +940,94 @@ private slots:
     // The audience display may not sleep between items either.
     QCOMPARE(property(b, "stop-screensaver").toString(), QString("always"));
   }
+  void embeddedTitles() {
+    const QString tagged = dir.filePath("raw_name_r720P.mp4");
+    QProcess ff;
+    ff.start("ffmpeg", {"-v", "error", "-i", castVideo, "-c", "copy",
+                        "-metadata", "title=  128. Título de\nprueba  ", "-y", tagged});
+    QVERIFY(ff.waitForFinished(15000));
+    QCOMPARE(ff.exitCode(), 0);
+    Backend b(dir.filePath("titles.json"), true);
+    b.addFiles({QUrl::fromLocalFile(tagged), QUrl::fromLocalFile(castVideo)});
+    QTRY_COMPARE_WITH_TIMEOUT(b.mediaTitle(0), QString("128. Título de prueba"), 6000);
+    QCOMPARE(b.playlist()[0].toMap()["title"].toString(), b.mediaTitle(0));
+    QCOMPARE(b.mediaTitle(1), QString("Cast ready")); // No tag: the file name.
+    b.cue(0);
+    b.relinkCue(QUrl::fromLocalFile(castVideo));
+    QCOMPARE(b.mediaTitle(0), QString("Cast ready"));
+  }
+  void dragReordering() {
+    Backend b(dir.filePath("drag.json"), true);
+    Theme theme(dir.path());
+    Translator translator(dir.filePath("nonexistent"));
+    QList<QUrl> urls;
+    for (int i = 0; i < 20; ++i)
+      urls << QUrl::fromLocalFile(video);
+    b.addFiles(urls);
+    QTRY_VERIFY_WITH_TIMEOUT(b.playlist().last().toMap()["duration"].toDouble() > 0, 10000);
+    qmlRegisterType<MpvView>("Beam", 1, 0, "MpvView");
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("backend", &b);
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("translator", &translator);
+    engine.load(QUrl("qrc:/Main.qml"));
+    auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QVERIFY(w);
+    QTest::qWait(200);
+    auto *queue = findItem(w->contentItem(), "queue");
+    QVERIFY(queue);
+    auto ids = [&] {
+      QStringList out;
+      for (int i = 0; i < b.count(); ++i)
+        out << b.mediaId(i);
+      return out;
+    };
+    auto at = [&](int row) {
+      auto *item = findItem(w->contentItem(), "cueRow" + QString::number(row));
+      return item->mapToScene(QPointF(120, item->height() / 2)).toPoint();
+    };
+    auto drag = [&](QPoint from, QPoint to) {
+      QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, from);
+      for (int i = 1; i <= 8; ++i)
+        QTest::mouseMove(w, from + (to - from) * i / 8, 10);
+    };
+    const int cue = b.cueIndex();
+    QStringList expected = ids();
+    // From the title, not only the number: row 1 down to row 4.
+    // Fixed points: the rows themselves move aside during the drag.
+    const QPoint first = at(0), fourth = at(3);
+    drag(first, fourth);
+    QTest::qWait(250);
+    QVERIFY(queue->property("dragging").toBool());
+    QCOMPARE(queue->property("dragTo").toInt(), 3);
+    QCOMPARE(ids(), expected); // Nothing changes before the drop.
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, fourth);
+    expected.move(0, 3);
+    QTRY_COMPARE(ids(), expected);
+    QTRY_VERIFY(!queue->property("dragging").toBool());
+    QCOMPARE(b.cueIndex(), cue + 3); // Same item, new place; a drag is no click.
+    // Escape abandons the drag and must not stop what the audience sees.
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready() && b.mediaActive(), 6000);
+    const QPoint from = at(1), to = at(4);
+    drag(from, to);
+    QTest::keyClick(w, Qt::Key_Escape);
+    QVERIFY(!queue->property("dragging").toBool());
+    QVERIFY(b.mediaActive());
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, to);
+    QTest::qWait(200);
+    QCOMPARE(ids(), expected);
+    // Holding a row at the bottom edge scrolls to the rest of the list.
+    const QPoint edge(at(1).x(), queue->mapToScene(QPointF(0, queue->height() - 3)).toPoint().y());
+    drag(at(1), edge);
+    QTRY_VERIFY_WITH_TIMEOUT(queue->property("dragTo").toInt() == 19, 6000);
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, edge);
+    expected.move(1, 19);
+    QTRY_COMPARE(ids(), expected);
+    QVERIFY(queue->property("contentY").toDouble() > 100); // Stays where it was dropped.
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, at(18));
+    QTRY_COMPARE(b.cueIndex(), 18);
+  }
   void previewsAndDisplayRecovery() {
     Backend b(dir.filePath("preview.json"), true);
     b.addFiles({QUrl::fromLocalFile(multi)});

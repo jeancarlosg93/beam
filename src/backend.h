@@ -67,6 +67,10 @@ public:
     return index >= 0 && index < count() ? m_queue.items[index].path
                                          : QString();
   }
+  QString mediaTitle(int index) const {
+    return index >= 0 && index < count() ? m_queue.items[index].displayTitle()
+                                         : QString();
+  }
   QString mediaId(int index) const {
     return index >= 0 && index < count() ? m_queue.items[index].id : QString();
   }

@@ -480,7 +480,7 @@ void Backend::play(int i, bool paused) {
       m_prep.enqueue(item);
       fail(tr("%1 is not in a format Chromecast can play. Beam is preparing a "
               "copy; play it again when the playlist shows it is ready.")
-               .arg(QFileInfo(item.path).completeBaseName()));
+               .arg(item.displayTitle()));
       return;
     }
     castPath = m_prep.output(item);
@@ -504,7 +504,7 @@ void Backend::play(int i, bool paused) {
     m_cast.send({{"op", "play"},
                  {"id", m_remoteId},
                  {"path", castPath},
-                 {"title", QFileInfo(m_liveItem.path).fileName()},
+                 {"title", m_liveItem.displayTitle()},
                  {"start", m_liveItem.start},
                  {"paused", paused}});
     emit changed();
@@ -783,6 +783,7 @@ void Backend::relinkCue(const QUrl &url) {
   auto &i = m_queue.items[m_cue];
   m_prep.cancel(i.id);
   i.path = url.toLocalFile();
+  i.title.clear();
   i.duration = -1;
   m_queue.probe(i.id);
   resetCuePreview();

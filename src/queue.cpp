@@ -49,6 +49,9 @@ static void classifyForCast(QueueItem &item, const QJsonObject &data) {
       item.castVideoOk = item.castAudioOk = true;
   }
 }
+QString QueueItem::displayTitle() const {
+  return title.isEmpty() ? QFileInfo(path).completeBaseName() : title;
+}
 QJsonObject QueueItem::json() const {
   return {{"id", id},         {"path", path},   {"start", start},
           {"volume", volume}, {"audio", audio}, {"subtitle", subtitle},
@@ -69,6 +72,11 @@ MediaQueue::MediaQueue(QObject *parent) : QObject(parent) {
           item.duration =
               known && std::isfinite(duration) && duration >= 0 ? duration : -1;
           classifyForCast(item, data);
+          item.title.clear();
+          const auto tags = data["format"].toObject()["tags"].toObject();
+          for (auto tag = tags.begin(); tag != tags.end(); ++tag)
+            if (!tag.key().compare("title", Qt::CaseInsensitive))
+              item.title = tag.value().toString().simplified();
           int aid = 0, sid = 0;
           for (const auto &v : data["streams"].toArray()) {
             const auto s = v.toObject();
@@ -119,7 +127,7 @@ QVariantList MediaQueue::list() const {
   QVariantList out;
   for (const auto &i : items) {
     auto v = i.json().toVariantMap();
-    v["title"] = QFileInfo(i.path).completeBaseName();
+    v["title"] = i.displayTitle();
     v["missing"] = !QFileInfo(i.path).isReadable();
     v["duration"] = i.duration;
     v["tracks"] = i.tracks;

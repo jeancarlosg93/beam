@@ -65,7 +65,7 @@ QVariantMap MprisPlayer::metadata() const {
     if (b->current()<0) return {};
     const QString path=b->mediaPath(b->current());
     return {{"mpris:trackid",QVariant::fromValue(trackId())}, {"mpris:length",qlonglong(b->duration()*1000000)},
-        {"xesam:title",QFileInfo(path).completeBaseName()}, {"xesam:url",QUrl::fromLocalFile(path).toString()}};
+        {"xesam:title",b->mediaTitle(b->current())}, {"xesam:url",QUrl::fromLocalFile(path).toString()}};
 }
 QVariantMap MprisPlayer::properties() const {
     return {{"PlaybackStatus",status()}, {"LoopStatus",loop()}, {"Rate",rate()}, {"Metadata",metadata()},

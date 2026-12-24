@@ -65,12 +65,33 @@ ApplicationWindow {
     Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; onActivated: backend.seek(backend.position+5) }
     Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; onActivated: backend.seek(backend.position-5) }
     Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; enabled: !backend.volumeFixed; onActivated: backend.muted = !backend.muted }
-    Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; onActivated: { backend.dismissIdentify(); backend.stop() } }
+    Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; onActivated: { if (queue.dragging) { queue.cancelDrag(); return } backend.dismissIdentify(); backend.stop() } }
 
     // Reusable pieces in the shell's vocabulary.
     component SectionLabel: Label {
         font.pixelSize: win.small; font.letterSpacing: 1.2; font.weight: Font.DemiBold
         font.capitalization: Font.AllUppercase; color: theme.accent
+    }
+    // A press that travels lifts its playlist row; one that does not is a tap.
+    component RowDrag: MouseArea {
+        required property Item row
+        property real pressY: 0
+        property bool lifted: false
+        signal tapped()
+        anchors.fill: parent; preventStealing: true
+        onPressed: mouse => { pressY = mouse.y; lifted = false }
+        onPositionChanged: mouse => {
+            // The row moves under the pointer, so measure in the list instead.
+            const inView = mapToItem(queue, 0, mouse.y).y
+            if (!lifted && queue.count > 1 && Math.abs(mouse.y - pressY) > 6) {
+                lifted = true
+                queue.startDrag(row.index, mapToItem(row, 0, pressY).y, inView)
+            } else if (lifted && queue.dragFrom === row.index && !queue.settling)
+                queue.dragPointer = inView
+        }
+        onReleased: if (lifted && queue.dragFrom === row.index) queue.dropDrag()
+        onCanceled: if (lifted) queue.cancelDrag()
+        onClicked: if (!lifted) tapped()
     }
     component Rule: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.rule }
     component ShellPopup: Popup {
@@ -238,7 +259,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true; Layout.preferredHeight: 28; spacing: 8
                         Label {
-                            text: win.titleAt(backend.cueIndex); Layout.fillWidth: true; elide: Text.ElideRight
+                            text: win.titleAt(backend.cueIndex); Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
                             font.weight: Font.DemiBold
                             color: backend.cueItem.missing ? theme.colors.red : backend.cueIndex >= 0 ? theme.colors.foreground : theme.colors.light_foreground
                         }
@@ -331,7 +352,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true; Layout.preferredHeight: 28; spacing: 8
                         Label {
-                            text: win.titleAt(backend.current); Layout.fillWidth: true; elide: Text.ElideRight
+                            text: win.titleAt(backend.current); Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
                             font.weight: Font.DemiBold
                             color: backend.mediaActive ? theme.colors.foreground : theme.colors.light_foreground
                         }
@@ -411,11 +432,48 @@ ApplicationWindow {
                         NumberAnimation { property: "x"; from: 16; to: 0; duration: 240 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } } }
                     displaced: Transition { NumberAnimation { properties: "x,y"; duration: 240 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
                     move: Transition { NumberAnimation { properties: "x,y"; duration: 240 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+                    // Reordering by hand. The row follows the pointer, the others make room, and
+                    // nothing is committed until it is dropped; Escape puts it back.
+                    property int dragFrom: -1
+                    property int dragTo: -1
+                    property real dragPointer: 0
+                    property real dragGrab: 0
+                    property bool settling: false
+                    readonly property bool dragging: dragFrom >= 0
+                    readonly property real dragTop: Math.max(0, Math.min((count - 1) * win.rowHeight, dragPointer + contentY - dragGrab))
+                    // Rows must outlive scrolling, or a long drag would lose its own.
+                    cacheBuffer: Math.max(320, count * win.rowHeight)
+                    onDragTopChanged: if (dragging && !settling) dragTo = Math.round(dragTop / win.rowHeight)
+                    function startDrag(from, grab, pointer) {
+                        settling = false; dragGrab = grab; dragPointer = pointer
+                        dragFrom = from; dragTo = Math.round(dragTop / win.rowHeight)
+                    }
+                    function cancelDrag() { settleTimer.stop(); dragFrom = -1; dragTo = -1; settling = false }
+                    function dropDrag() {
+                        if (!dragging || settling) return
+                        settling = true
+                        if (win.motion) settleTimer.restart(); else commitDrag()
+                    }
+                    function commitDrag() { const from = dragFrom, to = dragTo; cancelDrag(); moveRow(from, to) }
+                    Timer { id: settleTimer; interval: 130; onTriggered: queue.commitDrag() }
+                    Timer {
+                        // Holding a row near an edge scrolls a long playlist.
+                        running: queue.dragging && !queue.settling; interval: 16; repeat: true
+                        onTriggered: {
+                            const edge = 30, y = queue.dragPointer
+                            const step = y < edge ? -Math.min(9, (edge - y) / 3) : y > queue.height - edge ? Math.min(9, (y - queue.height + edge) / 3) : 0
+                            if (step) queue.contentY = Math.max(0, Math.min(Math.max(0, queue.contentHeight - queue.height), queue.contentY + step))
+                        }
+                    }
+                    // Any other playlist change rebuilds the rows, so the drag cannot go on.
+                    Connections { target: backend; function onPlaylistChanged() { if (queue.dragging) queue.cancelDrag() } }
                     function moveRow(from, to) {
                         if (from === to || from < 0 || to < 0) return
                         litId = backend.playlist[from].id || ""
                         litTimer.restart()
+                        const at = contentY
                         backend.move(from, to)
+                        contentY = Math.max(0, Math.min(at, Math.max(0, contentHeight - height)))
                     }
                     Timer { id: litTimer; interval: 2600; onTriggered: queue.litId = "" }
                     delegate: Item {
@@ -424,6 +482,26 @@ ApplicationWindow {
                         readonly property bool cued: index === backend.cueIndex
                         readonly property bool isLive: backend.mediaActive && index === backend.current
                         readonly property bool lit: queue.litId.length > 0 && modelData.id === queue.litId
+                        readonly property bool dragged: index === queue.dragFrom
+                        readonly property real makeRoom: !queue.dragging || dragged ? 0
+                            : index > queue.dragFrom && index <= queue.dragTo ? -win.rowHeight
+                            : index < queue.dragFrom && index >= queue.dragTo ? win.rowHeight : 0
+                        z: dragged ? 2 : 0
+                        transform: [
+                            Translate {
+                                y: row.makeRoom
+                                Behavior on y { enabled: queue.dragging; NumberAnimation { duration: 160 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+                            },
+                            Translate {
+                                y: !row.dragged ? 0 : (queue.settling ? queue.dragTo * win.rowHeight : queue.dragTop) - row.index * win.rowHeight
+                                Behavior on y { enabled: queue.settling; NumberAnimation { duration: 120 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
+                            }
+                        ]
+                        Rectangle {
+                            // The lifted row is solid, so it reads as above the others.
+                            anchors.fill: parent; visible: row.dragged; radius: Math.min(4, theme.radius)
+                            color: theme.colors.background; border.width: 2; border.color: theme.accent
+                        }
                         HoverHandler { id: rowHover; onHoveredChanged: if (hovered && row.lit) queue.litId = "" }
                         Rectangle {
                             anchors.fill: parent; radius: Math.min(4, theme.radius)
@@ -450,13 +528,16 @@ ApplicationWindow {
                                 implicitWidth: 26; Layout.fillHeight: true
                                 Text {
                                     anchors.centerIn: parent; text: String(row.index+1); font: win.font
+                                    visible: !grip.visible
                                     color: row.isLive ? theme.accent : theme.colors.light_foreground
                                 }
-                                MouseArea {
-                                    id: drag; objectName: "reorder"+row.index; anchors.fill: parent; cursorShape: Qt.SizeVerCursor; preventStealing: true
-                                    onReleased: mouse => { const target = Math.max(0,Math.min(backend.playlist.length-1,Math.floor((mapToItem(queue,0,mouse.y).y+queue.contentY)/win.rowHeight))); queue.moveRow(row.index,target) }
-                                    Accessible.name: qsTr("Drag to reorder")
+                                Grid {
+                                    // Pointing at a row turns its number into a grip.
+                                    id: grip; anchors.centerIn: parent; columns: 2; spacing: 3
+                                    visible: row.dragged || (rowHover.hovered && !queue.dragging && queue.count > 1)
+                                    Repeater { model: 6; Rectangle { width: 3; height: 3; radius: 1.5; color: row.dragged ? theme.accent : theme.colors.light_foreground } }
                                 }
+                                RowDrag { objectName: "reorder"+row.index; row: row; cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor; Accessible.name: qsTr("Drag to reorder") }
                             }
                             IconButton {
                                 id: rowPlay
@@ -468,7 +549,7 @@ ApplicationWindow {
                                 ColumnLayout {
                                     anchors.fill: parent; anchors.topMargin: 5; anchors.bottomMargin: 5; spacing: 1
                                     Label {
-                                        text: row.modelData.title; elide: Text.ElideRight; Layout.fillWidth: true
+                                        text: row.modelData.title; elide: Text.ElideRight; textFormat: Text.PlainText; Layout.fillWidth: true
                                         font.weight: row.isLive || row.cued ? Font.DemiBold : Font.Normal
                                         color: row.modelData.missing ? theme.colors.red : theme.colors.foreground
                                     }
@@ -479,7 +560,7 @@ ApplicationWindow {
                                         color: !row.modelData.missing && row.modelData.castStatus === "failed" && !backend.localOutput ? theme.colors.red : theme.colors.light_foreground
                                     }
                                 }
-                                MouseArea { objectName: "cueRow"+row.index; anchors.fill: parent; onClicked: backend.cue(row.index) }
+                                RowDrag { objectName: "cueRow"+row.index; row: row; cursorShape: row.dragged ? Qt.ClosedHandCursor : Qt.ArrowCursor; onTapped: backend.cue(row.index) }
                             }
                             BeamButton {
                                 // Chromecast copies are made on request, one at a time; nothing
@@ -546,7 +627,7 @@ ApplicationWindow {
             Image { anchors.fill: parent; anchors.margins: 2; fillMode: Image.PreserveAspectFit; source: ghost.frame; visible: ghost.frame.length > 0 }
             Label {
                 anchors.centerIn: parent; width: parent.width - 24; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                visible: !ghost.frame.length; text: ghost.title; color: "white"; font.weight: Font.DemiBold
+                visible: !ghost.frame.length; text: ghost.title; textFormat: Text.PlainText; color: "white"; font.weight: Font.DemiBold
             }
             ParallelAnimation {
                 id: ghostFly

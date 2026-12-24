@@ -11,7 +11,7 @@ A compact Qt Quick controller for projecting mpv video fullscreen on a display y
 3. Click a row to prepare its cue, scrub the private cue position or enter a start time in seconds. **Play cue** switches the audience output. A row's play icon also starts that row explicitly.
 4. **Pause** holds the frame, **Stop** returns to standby, and **End projection** closes the output. EOF returns to standby unless **Auto next** is enabled. Repeat wraps the queue.
 
-Selecting or editing a cue never redirects live transport or MPRIS. Queue entries have independent IDs, even for duplicate paths; drag a row number to reorder, or use its move arrows. Missing files can be relinked in Settings.
+Selecting or editing a cue never redirects live transport or MPRIS. Queue entries have independent IDs, even for duplicate paths; drag a row anywhere to reorder it (the others make room, Escape cancels), or use its move arrows. Rows, monitors, media keys and Chromecast show the title stored in the file, falling back to the file name. Missing files can be relinked in Settings.
 
 ## Preview, blackout and presentation
 

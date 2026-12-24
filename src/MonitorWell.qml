@@ -95,6 +95,7 @@ ColumnLayout {
                 Label {
                     id: slateTitle
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: monitor.slateTitle; color: monitor.blackout ? "#ff5c6c" : "white"
                     font.pixelSize: theme.fontSize + 2; font.weight: Font.DemiBold
                     font.letterSpacing: monitor.blackout ? 2 : 0

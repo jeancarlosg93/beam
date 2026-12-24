@@ -7,6 +7,7 @@
 #include <QVariantList>
 struct QueueItem {
   QString id, path;
+  QString title; // From the media's own metadata; empty when it has none.
   double duration = -1, start = 0;
   int volume = -1;
   QString audio = "auto", subtitle = "no", aspect = "preserve";
@@ -18,6 +19,8 @@ struct QueueItem {
   bool castCompatible() const {
     return !castKnown || (castContainerOk && castVideoOk && castAudioOk);
   }
+  // What people read: the embedded title, or else the file name.
+  QString displayTitle() const;
   QJsonObject json() const;
 };
 // Owns playlist data and a single asynchronous probe, independent of audience
