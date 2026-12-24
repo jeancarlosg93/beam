@@ -45,6 +45,8 @@ archive = out / f'beam-{version}.tar.gz'
 with archive.open('wb') as target, gzip.GzipFile(filename='', mode='wb', fileobj=target, mtime=epoch) as zipped, \
         tarfile.open(fileobj=zipped, mode='w') as tar:
     for name in sorted(filter(None, git('ls-files', '-z').split('\0'))):
+        if name.startswith('.impeccable/'):
+            continue  # Design review notes and images.
         path = root / name
         info = tar.gettarinfo(str(path), arcname=f'beam-{version}/{name}')
         info.uid = info.gid = 0
