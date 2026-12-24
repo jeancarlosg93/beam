@@ -1,10 +1,10 @@
 # Beam
 
-**Run a screening from one window.** The audience sees only the video, fullscreen on the display you choose. You prepare the next one in private.
+**Play videos on a second monitor, TV or projector, and run it all from one window.** Everyone else sees only the video, fullscreen. You prepare the next one in private.
 
 ![Beam in a dark theme: the next video cued on the left, the audience output on the right, the playlist below](docs/screenshots/dark.png)
 
-Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, classrooms, talks and events run from a laptop. [mpv](https://mpv.io) plays the video; Beam is the control desk in front of it. It follows your Omarchy theme and language live.
+Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, classrooms, talks and events: any time a laptop feeds a bigger screen. [mpv](https://mpv.io) plays the video; Beam is the control desk in front of it. It follows your Omarchy theme and language live.
 
 [Install](#install) · [First screening](#first-screening) · [Shortcuts](#shortcuts) · [Guide](docs/guide.md) · [Release notes](docs/release-0.3.0.md) · [Credits](#credits)
 
@@ -18,7 +18,7 @@ Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, 
 **Keep the room looking right**
 - Black out the picture at once with `B`, with or without sound, and come back where you were.
 - Show a black screen or your own standby image between videos.
-- Identify displays, show a test pattern, and choose the sound device.
+- Choose which monitor, TV or projector to use, identify displays, show a test pattern, and choose the sound device.
 - The projection has no controls or on-screen messages, and leaves your own mpv configuration and scripts out.
 
 **Playlists**
@@ -60,6 +60,8 @@ cd beam
 bin/install --user      # into ~/.local; plain bin/install makes a pacman package
 ```
 
+Beam is also set up for [OmaStore](https://github.com/KitsuneForgering/OmaStore), which installs it without `sudo` and keeps it up to date: search for **Beam** there.
+
 For Chromecast, add `sudo pacman -S python-pychromecast`.
 
 Beam needs a Wayland desktop. It is developed on Omarchy with Hyprland; other desktops have not been tried.
@@ -67,11 +69,11 @@ Beam needs a Wayland desktop. It is developed on Omarchy with Hyprland; other de
 ## First screening
 
 1. **Add media**, drop files on the window, or run `beam film.mp4`.
-2. Choose the display and **Start projection**. The audience sees the standby screen.
+2. Choose the monitor, TV or projector and **Start projection**. The audience sees the standby screen.
 3. Click a video to cue it, and set where it starts.
 4. **Play cue**. Pause holds the picture, Stop returns to standby, **End projection** closes it.
 
-Try it with your projector, speakers or Chromecast before people arrive.
+Try it with your screen, speakers or Chromecast before people arrive.
 
 ## Shortcuts
 

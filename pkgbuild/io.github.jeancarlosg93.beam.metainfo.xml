@@ -4,16 +4,16 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Beam</name>
-  <summary>Project a playlist fullscreen while you control it from your desk</summary>
-  <summary xml:lang="da">Vis en afspilningsliste i fuld skærm, og styr den fra dit skrivebord</summary>
+  <summary>Play videos on a second screen while you control them from your desk</summary>
+  <summary xml:lang="da">Vis video på en ekstra skærm, og styr den fra dit skrivebord</summary>
   <description>
     <p>
-      Beam runs a screening from one window. The audience sees only the video, on the display you choose, while you
-      prepare the next one in private.
+      Beam runs a screening from one window. The audience sees only the video, on a second monitor, TV or projector,
+      while you prepare the next one in private.
     </p>
     <p xml:lang="da">
-      Beam styrer en filmvisning fra ét vindue. Publikum ser kun videoen på den skærm, du vælger, mens du forbereder den
-      næste for dig selv.
+      Beam styrer en filmvisning fra ét vindue. Publikum ser kun videoen på en ekstra skærm, et tv eller en projektor,
+      mens du forbereder den næste for dig selv.
     </p>
     <ul>
       <li>Cue the next video, its start, tracks and volume without touching what is on air</li>

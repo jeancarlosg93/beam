@@ -2,7 +2,7 @@
 pkgname=beam
 pkgver=0.3.0
 pkgrel=1
-pkgdesc='Project a playlist fullscreen with mpv while you control it from your desk'
+pkgdesc='Play videos fullscreen on a second monitor, TV or projector while you cue the next one in private'
 arch=('x86_64' 'aarch64')
 url='https://github.com/jeancarlosg93/beam'
 license=('MIT')
