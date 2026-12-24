@@ -12,4 +12,4 @@ screenshots = [
 ]
 
 # The same command as in README.md. bin/release checks its version.
-install = "mkdir -p ~/.local && curl -fL https://github.com/jeancarlosg93/beam/releases/download/v0.3.0/beam-0.3.0-1-$(uname -m).pkg.tar.zst | tar --zstd -xf - -C ~/.local --strip-components=1 --keep-directory-symlink --no-overwrite-dir usr"
+install = "mkdir -p ~/.local && curl -fL https://github.com/jeancarlosg93/beam/releases/download/v0.4.0/beam-0.4.0-1-$(uname -m).pkg.tar.zst | tar --zstd -xf - -C ~/.local --strip-components=1 --keep-directory-symlink --no-overwrite-dir usr"

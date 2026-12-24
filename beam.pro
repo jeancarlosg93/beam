@@ -2,7 +2,7 @@ QT += core gui qml quick quickcontrols2 dbus network
 CONFIG += c++17 release
 TARGET = beam
 # The one place the version is written; bin/release checks the others.
-VERSION = 0.3.0
+VERSION = 0.4.0
 DEFINES += BEAM_VERSION=\\\"$$VERSION\\\"
 TEMPLATE = app
 HEADERS += src/mpris.h src/backend.h src/theme.h src/translator.h

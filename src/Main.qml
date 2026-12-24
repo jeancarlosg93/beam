@@ -23,6 +23,9 @@ ApplicationWindow {
     readonly property var easeOut: [.23, 1, .32, 1, 1, 1]
     readonly property color rule: Qt.alpha(theme.colors.foreground, .12)
     readonly property int rowHeight: 44
+    // Titles, paths and device names keep their own direction but start where the
+    // layout starts, which is what an explicit AlignLeft means: mirroring flips it.
+    readonly property bool rtl: Qt.application.layoutDirection === Qt.RightToLeft
     // The control whose dropdown list is open, if any; BeamComboBox sets it.
     property var openMenu: null
     // Escape closes what is on top and only stops the show when nothing is.
@@ -45,6 +48,10 @@ ApplicationWindow {
         }
         return ""
     }
+    // Written the way the language does: 80%, 80 % or %80.
+    function percent(value) { return qsTr("%1%").arg(Number(value).toLocaleString(Qt.locale(), "f", 0)) }
+    // Chinese and Japanese full stops bring their own space.
+    function sentences(texts) { return texts.filter(t => t).join(" ").replace(/。 /g, "。") }
     function titleAt(i) { return backend.mediaTitle(i) || qsTr("No media selected") }
     function openPlaylist() { if (backend.dirty) discard.open(); else backend.choosePlaylist("open") }
     // Take: a ghost of what is being sent flies into the Output monitor while the
@@ -80,8 +87,10 @@ ApplicationWindow {
 
     // Reusable pieces in the shell's vocabulary.
     component SectionLabel: Label {
-        font.pixelSize: win.small; font.letterSpacing: 1.2; font.weight: Font.DemiBold
-        font.capitalization: Font.AllUppercase; color: theme.accent
+        property string title
+        text: translator.upper(title); Accessible.name: title
+        font.pixelSize: win.small; font.letterSpacing: translator.joined ? 0 : 1.2; font.weight: Font.DemiBold
+        color: theme.accent
     }
     // A press that travels lifts its playlist row; one that does not is a tap.
     component RowDrag: MouseArea {
@@ -121,7 +130,7 @@ ApplicationWindow {
     Item {
         id: root
         anchors.fill: parent
-        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.enabled: win.rtl
         LayoutMirroring.childrenInherit: true
         // Content appears once the window has its real size, like Folio.
         opacity: 0
@@ -212,7 +221,7 @@ ApplicationWindow {
                     anchors.margins: 7; anchors.leftMargin: 18; anchors.rightMargin: 14
                     opacity: errorBand.shown ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: 200 * win.motion } }
-                    Label { text: backend.error; textFormat: Text.PlainText; color: theme.colors.red; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 3; elide: Text.ElideRight }
+                    Label { text: backend.error; textFormat: Text.PlainText; horizontalAlignment: Text.AlignLeft; color: theme.colors.red; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 3; elide: Text.ElideRight }
                     BeamButton { text: qsTr("Dismiss"); onClicked: backend.dismissError() }
                 }
             }
@@ -270,7 +279,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true; Layout.preferredHeight: 28; spacing: 8
                         Label {
-                            text: win.titleAt(backend.cueIndex); Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
+                            text: win.titleAt(backend.cueIndex); Layout.fillWidth: true; horizontalAlignment: Text.AlignLeft; textFormat: Text.PlainText; elide: Text.ElideRight
                             font.weight: Font.DemiBold
                             color: backend.cueItem.missing ? theme.colors.red : backend.cueIndex >= 0 ? theme.colors.foreground : theme.colors.light_foreground
                         }
@@ -305,6 +314,7 @@ ApplicationWindow {
                         }
                     }
                     BeamSlider {
+                        LayoutMirroring.enabled: false
                         Layout.fillWidth: true; leftPadding: 7; rightPadding: 7
                         from: 0; to: Math.max(1,backend.cueItem.duration || 0); value: backend.cueItem.start || 0
                         enabled: backend.cueIndex >= 0 && backend.cueItem.duration > 0
@@ -326,6 +336,7 @@ ApplicationWindow {
                         onClicked: win.take(cue.well, backend.cueIndex)
                     }
                     Label {
+                        objectName: "takeCaption"
                         Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
                         text: qsTr("Play cue"); font.pixelSize: win.small; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                         color: takeButton.enabled ? theme.colors.foreground : theme.colors.light_foreground
@@ -371,7 +382,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true; Layout.preferredHeight: 28; spacing: 8
                         Label {
-                            text: win.titleAt(backend.current); Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
+                            text: win.titleAt(backend.current); Layout.fillWidth: true; horizontalAlignment: Text.AlignLeft; textFormat: Text.PlainText; elide: Text.ElideRight
                             font.weight: Font.DemiBold
                             color: backend.mediaActive ? theme.colors.foreground : theme.colors.light_foreground
                         }
@@ -382,6 +393,7 @@ ApplicationWindow {
                         }
                     }
                     RowLayout {
+                        LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true
                         Layout.fillWidth: true; spacing: 6
                         Label { text: backend.clock(timeline.pressed ? timeline.value : backend.position); color: theme.colors.light_foreground; font.features: { "tnum": 1 } }
                         BeamSlider {
@@ -403,14 +415,18 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true; Layout.leftMargin: 14; Layout.rightMargin: 18; Layout.topMargin: 6; Layout.bottomMargin: 8
                 spacing: 6
-                IconButton { symbol: "previous"; label: qsTr("Previous video"); enabled: backend.count > 0; onClicked: backend.previous() }
-                IconButton {
-                    symbol: backend.playing ? "pause" : "play"; filled: true; size: 40
-                    label: backend.playing ? qsTr("Pause") : qsTr("Play"); enabled: backend.count > 0
-                    onClicked: backend.togglePause()
+                RowLayout {
+                    // Time runs left to right in every language, as it does for the arrow keys.
+                    LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true; spacing: 6
+                    IconButton { symbol: "previous"; label: qsTr("Previous video"); enabled: backend.count > 0; onClicked: backend.previous() }
+                    IconButton {
+                        symbol: backend.playing ? "pause" : "play"; filled: true; size: 40
+                        label: backend.playing ? qsTr("Pause") : qsTr("Play"); enabled: backend.count > 0
+                        onClicked: backend.togglePause()
+                    }
+                    IconButton { symbol: "next"; label: qsTr("Next video"); enabled: backend.count > 0; onClicked: backend.next() }
+                    IconButton { symbol: "stop"; label: backend.localOutput ? qsTr("Stop to standby") : qsTr("Stop"); enabled: backend.mediaActive || backend.testing; onClicked: backend.stop() }
                 }
-                IconButton { symbol: "next"; label: qsTr("Next video"); enabled: backend.count > 0; onClicked: backend.next() }
-                IconButton { symbol: "stop"; label: backend.localOutput ? qsTr("Stop to standby") : qsTr("Stop"); enabled: backend.mediaActive || backend.testing; onClicked: backend.stop() }
                 Item { Layout.fillWidth: true }
                 BeamComboBox {
                     objectName: "speed"; visible: backend.localOutput; quiet: true
@@ -421,17 +437,25 @@ ApplicationWindow {
                 // Fixed-volume receivers are adjusted with the TV remote; Beam sends nothing.
                 IconButton { symbol: backend.muted ? "muted" : "volume"; label: backend.volumeFixed ? qsTr("Volume is set with the TV remote") : backend.muted ? qsTr("Unmute") : qsTr("Mute"); enabled: !backend.volumeFixed; onClicked: backend.muted = !backend.muted }
                 BeamSlider { objectName: "masterVolume"; from: 0; to: 100; value: backend.volume; enabled: !backend.volumeFixed; Layout.preferredWidth: 110; Accessible.name: qsTr("Master volume"); onMoved: backend.volume = Math.round(value) }
-                Label { text: backend.volumeFixed ? qsTr("TV") : (translator.language, backend.volume.toLocaleString(Qt.locale(),'f',0)) + "%"; Layout.preferredWidth: 40; color: theme.colors.light_foreground; font.features: { "tnum": 1 } }
+                Label { text: backend.volumeFixed ? qsTr("TV") : win.percent(backend.volume); Layout.preferredWidth: 40; color: theme.colors.light_foreground; font.features: { "tnum": 1 } }
             }
             Rule {}
 
             // ---------------------------------------------------------- playlist
             RowLayout {
                 Layout.fillWidth: true; Layout.preferredHeight: 44; Layout.leftMargin: 18; Layout.rightMargin: 14; spacing: 8
-                SectionLabel { text: qsTr("Playlist") }
-                Label { text: backend.playlistName + (backend.dirty ? " *" : ""); textFormat: Text.PlainText; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: Math.ceil(implicitWidth) + 1; Layout.fillWidth: true }
-                Label { text: backend.totalDuration; color: theme.colors.light_foreground; Layout.minimumWidth: implicitWidth; font.features: { "tnum": 1 } }
-                Item { Layout.fillWidth: true }
+                RowLayout {
+                    // The buttons keep their words in every language. What room they leave goes to
+                    // the name first, then the running time, then the label.
+                    id: about; objectName: "about"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 0; spacing: 8
+                    readonly property real nameRoom: Math.min(playlistName.implicitWidth, 110) + 2
+                    readonly property real timeRoom: nameRoom + spacing + totalTime.implicitWidth
+                    SectionLabel { id: playlistLabel; title: qsTr("Playlist"); visible: about.width >= about.timeRoom + about.spacing + implicitWidth }
+                    Label { id: playlistName; horizontalAlignment: Text.AlignLeft; text: backend.playlistName + (backend.dirty ? " *" : ""); textFormat: Text.PlainText; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: Math.ceil(implicitWidth) + 1; Layout.fillWidth: true }
+                    Label { id: totalTime; text: backend.totalDuration; visible: about.width >= about.timeRoom; color: theme.colors.light_foreground; Layout.minimumWidth: implicitWidth; font.features: { "tnum": 1 } }
+                    Item { Layout.fillWidth: true }
+                }
                 BeamButton {
                     visible: !backend.localOutput && backend.castPending; bordered: true
                     text: qsTr("Prepare all"); Accessible.name: qsTr("Prepare all for Chromecast")
@@ -556,7 +580,6 @@ ApplicationWindow {
                             Rectangle {
                                 height: parent.height; color: theme.accent
                                 width: Math.round(parent.width * (row.isLive && backend.duration > 0 ? Math.min(1, backend.position / backend.duration) : 0))
-                                x: LayoutMirroring.enabled ? parent.width - width : 0
                                 id: played
                                 Behavior on width { id: glide; enabled: Math.abs(glide.targetValue - played.width) > 4; NumberAnimation { duration: 240 * win.motion } }
                             }
@@ -588,14 +611,14 @@ ApplicationWindow {
                                 ColumnLayout {
                                     anchors.fill: parent; anchors.topMargin: 5; anchors.bottomMargin: 5; spacing: 1
                                     Label {
-                                        text: row.title; elide: Text.ElideRight; textFormat: Text.PlainText; Layout.fillWidth: true
+                                        text: row.title; elide: Text.ElideRight; horizontalAlignment: Text.AlignLeft; textFormat: Text.PlainText; Layout.fillWidth: true
                                         font.weight: row.isLive || row.cued ? Font.DemiBold : Font.Normal
                                         color: row.missing ? theme.colors.red : theme.colors.foreground
                                     }
                                     Label {
                                         objectName: "castNote"+row.index
                                         text: row.missing ? qsTr("File missing · Relink in settings") : win.castNote(row.castStatus) || row.path
-                                        textFormat: Text.PlainText
+                                        textFormat: Text.PlainText; horizontalAlignment: Text.AlignLeft
                                         elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: win.small
                                         color: !row.missing && row.castStatus === "failed" && !backend.localOutput ? theme.colors.red : theme.colors.light_foreground
                                     }
@@ -642,7 +665,7 @@ ApplicationWindow {
                                 implicitWidth: 26; Layout.fillHeight: true
                                 Grid { anchors.centerIn: parent; columns: 2; spacing: 3; Repeater { model: 6; Rectangle { width: 3; height: 3; radius: 1.5; color: theme.accent } } }
                             }
-                            Label { Layout.fillWidth: true; text: queue.dragTitle; textFormat: Text.PlainText; elide: Text.ElideRight; font.weight: Font.DemiBold }
+                            Label { Layout.fillWidth: true; text: queue.dragTitle; horizontalAlignment: Text.AlignLeft; textFormat: Text.PlainText; elide: Text.ElideRight; font.weight: Font.DemiBold }
                         }
                     }
                 }
@@ -669,7 +692,7 @@ ApplicationWindow {
                 BeamCheckBox { text: qsTr("Repeat"); checked: backend.repeat; onToggled: backend.repeat = checked }
                 Item { Layout.fillWidth: true }
                 BeamButton {
-                    visible: backend.localOutput; Layout.maximumWidth: 280
+                    visible: backend.localOutput; Layout.fillWidth: true; Layout.maximumWidth: Math.min(280, implicitWidth)
                     text: qsTr("Standby: %1").arg(backend.placeholder.length ? backend.placeholder.split("/").pop() : qsTr("Black screen"))
                     font.pixelSize: win.small
                     onClicked: settings.open()
@@ -714,25 +737,26 @@ ApplicationWindow {
         property bool divided: true
         Layout.fillWidth: true; spacing: 8
         Rectangle { visible: section.divided; Layout.fillWidth: true; Layout.bottomMargin: 10; implicitHeight: 1; color: win.rule }
-        SectionLabel { text: section.title; Layout.fillWidth: true; elide: Text.ElideRight }
+        SectionLabel { title: section.title; Layout.fillWidth: true; elide: Text.ElideRight }
         Label {
             visible: section.note.length > 0; text: section.note; Layout.fillWidth: true; Layout.bottomMargin: 2
             wrapMode: Text.WordWrap; color: theme.colors.light_foreground; font.pixelSize: win.small; lineHeight: 1.15
         }
     }
-    component FieldLabel: Label { color: theme.colors.light_foreground; Layout.alignment: Qt.AlignVCenter; Layout.rightMargin: 4 }
+    component FieldLabel: Label { color: theme.colors.light_foreground; Layout.alignment: Qt.AlignVCenter; Layout.rightMargin: 4; Layout.maximumWidth: 180; wrapMode: Text.WordWrap }
     Drawer {
-        id: settings; objectName: "settings"; edge: Qt.RightEdge; width: Math.min(440,win.width-40); height: win.height
-        padding: 16; leftPadding: 20; rightPadding: 16; topPadding: 10; bottomPadding: 16
+        id: settings; objectName: "settings"; edge: win.rtl ? Qt.LeftEdge : Qt.RightEdge; width: Math.min(440,win.width-40); height: win.height
+        padding: 16; leftPadding: win.rtl ? 16 : 20; rightPadding: win.rtl ? 20 : 16; topPadding: 10; bottomPadding: 16
         background: Rectangle {
             color: theme.colors.background
-            Rectangle { width: 1; height: parent.height; color: Qt.alpha(theme.colors.foreground,.2) }
+            Rectangle { x: win.rtl ? parent.width - 1 : 0; width: 1; height: parent.height; color: Qt.alpha(theme.colors.foreground,.2) }
         }
         Overlay.modal: Rectangle { color: win.modalScrim }
         enter: Transition { NumberAnimation { property: "position"; to: 1; duration: 260 * win.motion; easing.type: Easing.Bezier; easing.bezierCurve: win.easeOut } }
         exit: Transition { NumberAnimation { property: "position"; to: 0; duration: 180 * win.motion; easing.type: Easing.OutCubic } }
         contentItem: ColumnLayout {
             spacing: 0
+            LayoutMirroring.enabled: win.rtl; LayoutMirroring.childrenInherit: true // A popup does not inherit it.
             RowLayout {
                 Layout.fillWidth: true; Layout.preferredHeight: 42; Layout.bottomMargin: 2; spacing: 8
                 Label { text: qsTr("Settings"); font.pixelSize: win.heading; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
@@ -753,11 +777,14 @@ ApplicationWindow {
                             // Mirrors the playlist's cued-row colour so it is clear which cue is being edited.
                             Layout.fillWidth: true; implicitHeight: 34; radius: Math.min(4, theme.radius)
                             color: backend.cueIndex >= 0 ? Qt.alpha(theme.accent, .16) : Qt.alpha(theme.colors.foreground,.04)
-                            Label {
-                                anchors.fill: parent; leftPadding: 10; rightPadding: 10; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText
-                                text: backend.cueIndex >= 0 ? String(backend.cueIndex+1) + "  " + win.titleAt(backend.cueIndex) : win.titleAt(backend.cueIndex)
-                                font.weight: backend.cueIndex >= 0 ? Font.DemiBold : Font.Normal
-                                color: backend.cueItem.missing ? theme.colors.red : backend.cueIndex >= 0 ? theme.colors.foreground : theme.colors.light_foreground
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 14
+                                component ChipLabel: Label {
+                                    font.weight: backend.cueIndex >= 0 ? Font.DemiBold : Font.Normal
+                                    color: backend.cueItem.missing ? theme.colors.red : backend.cueIndex >= 0 ? theme.colors.foreground : theme.colors.light_foreground
+                                }
+                                ChipLabel { visible: backend.cueIndex >= 0; text: String(backend.cueIndex + 1) }
+                                ChipLabel { Layout.fillWidth: true; text: win.titleAt(backend.cueIndex); textFormat: Text.PlainText; horizontalAlignment: Text.AlignLeft; elide: Text.ElideRight }
                             }
                         }
                         GridLayout {
@@ -781,17 +808,19 @@ ApplicationWindow {
                             FieldLabel { text: qsTr("Volume"); Layout.alignment: Qt.AlignTop; Layout.topMargin: 6 }
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 2
-                                BeamCheckBox { text: qsTr("Inherit master volume"); enabled: !backend.volumeFixed; checked: backend.cueItem.volume === undefined || backend.cueItem.volume < 0; onToggled: backend.setCueSetting("volume",checked ? -1 : backend.volume) }
+                                BeamCheckBox { Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth); text: qsTr("Inherit master volume"); enabled: !backend.volumeFixed; checked: backend.cueItem.volume === undefined || backend.cueItem.volume < 0; onToggled: backend.setCueSetting("volume",checked ? -1 : backend.volume) }
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
                                     BeamSlider { Layout.fillWidth: true; leftPadding: 0; from: 0; to: 100; value: Math.max(0,backend.cueItem.volume || 0); enabled: !backend.volumeFixed && backend.cueItem.volume >= 0; onMoved: backend.setCueSetting("volume",Math.round(value)); Accessible.name: qsTr("Cue volume override") }
-                                    Label { text: backend.cueItem.volume >= 0 ? backend.cueItem.volume + "%" : qsTr("Master"); color: theme.colors.light_foreground; horizontalAlignment: Text.AlignRight; Layout.minimumWidth: 42 }
+                                    Label { text: backend.cueItem.volume >= 0 ? win.percent(backend.cueItem.volume) : qsTr("Master"); color: theme.colors.light_foreground; horizontalAlignment: Text.AlignRight; Layout.minimumWidth: 42 }
                                 }
                             }
                         }
                         Label {
                             visible: !backend.localOutput; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                            text: qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen.") + (backend.cueItem.castStatus && !["ok","unknown"].includes(backend.cueItem.castStatus) ? " " + qsTr("This video is converted to a Chromecast-ready copy before playing; the original is untouched.") : "") + (backend.volumeFixed ? " " + qsTr("This receiver’s volume is set with the TV remote.") : "")
+                            text: win.sentences([qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen."),
+                                backend.cueItem.castStatus && !["ok","unknown"].includes(backend.cueItem.castStatus) ? qsTr("This video is converted to a Chromecast-ready copy before playing; the original is untouched.") : "",
+                                backend.volumeFixed ? qsTr("This receiver’s volume is set with the TV remote.") : ""])
                             color: theme.colors.light_foreground; font.pixelSize: win.small
                         }
                         Flow {
@@ -819,7 +848,7 @@ ApplicationWindow {
                             }
                             BeamButton { text: qsTr("Refresh devices"); bordered: true; onClicked: backend.refreshAudioDevices() }
                         }
-                        BeamCheckBox { text: qsTr("Audio continues during blackout"); checked: backend.blackoutAudio; onToggled: backend.blackoutAudio = checked }
+                        BeamCheckBox { Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth); text: qsTr("Audio continues during blackout"); checked: backend.blackoutAudio; onToggled: backend.blackoutAudio = checked }
                     }
 
                     SettingsSection {
@@ -842,7 +871,7 @@ ApplicationWindow {
                                 border.width: 1; border.color: Qt.alpha(theme.colors.foreground,.24)
                                 Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(128,72); source: backend.placeholderUrl }
                             }
-                            Label { Layout.fillWidth: true; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: backend.placeholder.length ? backend.placeholder.split("/").pop() : qsTr("Black screen") }
+                            Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignLeft; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: backend.placeholder.length ? backend.placeholder.split("/").pop() : qsTr("Black screen") }
                         }
                         Flow {
                             Layout.fillWidth: true; spacing: 8
@@ -872,15 +901,16 @@ ApplicationWindow {
         }
     }
     ShellPopup {
-        id: discard; width: Math.min(460,win.width-48)
+        id: discard; objectName: "discard"; width: Math.min(460,win.width-48)
         property bool waiting: false // A playlist was dropped here or opened from outside.
         onClosed: waiting = false
         ColumnLayout {
             anchors.fill: parent; spacing: 10
-            Label { text: qsTr("Unsaved playlist changes"); font.pixelSize: win.titleSize; font.weight: Font.DemiBold }
+            LayoutMirroring.enabled: win.rtl; LayoutMirroring.childrenInherit: true
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Unsaved playlist changes"); font.pixelSize: win.titleSize; font.weight: Font.DemiBold }
             Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.colors.light_foreground; text: qsTr("Save first, or discard changes when opening another playlist.") }
-            RowLayout {
-                Layout.topMargin: 6; spacing: 8
+            Flow {
+                Layout.fillWidth: true; Layout.topMargin: 6; spacing: 8
                 BeamButton { text: qsTr("Save…"); highlighted: true; onClicked: { discard.close(); backend.choosePlaylist("save") } }
                 BeamButton { text: discard.waiting ? qsTr("Discard and open") : qsTr("Discard and open…"); bordered: true; onClicked: { const waiting = discard.waiting; discard.close(); if (waiting) backend.openWaiting(); else backend.choosePlaylist("open-discard") } }
                 BeamButton { text: qsTr("Cancel"); onClicked: discard.close() }
@@ -890,7 +920,8 @@ ApplicationWindow {
     ShellPopup {
         id: help; objectName: "shortcuts"; width: Math.min(500,win.width-48)
         ColumnLayout { anchors.fill: parent; spacing: 10
-            Label { text: qsTr("Keyboard shortcuts"); font.pixelSize: win.heading; font.weight: Font.DemiBold }
+            LayoutMirroring.enabled: win.rtl; LayoutMirroring.childrenInherit: true
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Keyboard shortcuts"); font.pixelSize: win.heading; font.weight: Font.DemiBold }
             ColumnLayout {
                 // Shell key/value grammar: keys in keycaps on an aligned column, actions beside them.
                 Layout.fillWidth: true; Layout.topMargin: 4; spacing: 6
@@ -899,7 +930,7 @@ ApplicationWindow {
                         [qsTr("Space"), qsTr("Play / pause")], ["B", qsTr("Toggle blackout")],
                         ["S / Esc", qsTr("Stop to standby")], [qsTr("Left / Right"), qsTr("Seek 5 seconds")],
                         [qsTr("Ctrl + Left / Right"), qsTr("Previous / next")], ["M", qsTr("Mute / unmute")],
-                        ["Ctrl + O", qsTr("Add media")], ["?", qsTr("Show shortcuts")], ["Q", qsTr("Quit and close output")]
+                        [qsTr("Ctrl + O"), qsTr("Add media")], ["?", qsTr("Show shortcuts")], ["Q", qsTr("Quit and close output")]
                     ]
                     delegate: Item {
                         id: shortcutRow

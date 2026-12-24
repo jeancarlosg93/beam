@@ -2,7 +2,26 @@
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-beam-playlist">
     <comment>Beam playlist</comment>
+    <comment xml:lang="ar">قائمة تشغيل Beam</comment>
     <comment xml:lang="da">Beam-afspilningsliste</comment>
+    <comment xml:lang="de">Beam-Wiedergabeliste</comment>
+    <comment xml:lang="es">Lista de reproducción de Beam</comment>
+    <comment xml:lang="fr">Liste de lecture Beam</comment>
+    <comment xml:lang="hi">Beam प्लेलिस्ट</comment>
+    <comment xml:lang="id">Daftar putar Beam</comment>
+    <comment xml:lang="it">Playlist di Beam</comment>
+    <comment xml:lang="ja">Beam プレイリスト</comment>
+    <comment xml:lang="ko">Beam 재생목록</comment>
+    <comment xml:lang="nl">Beam-afspeellijst</comment>
+    <comment xml:lang="pl">Playlista programu Beam</comment>
+    <comment xml:lang="pt">Playlist do Beam</comment>
+    <comment xml:lang="pt_BR">Playlist do Beam</comment>
+    <comment xml:lang="ru">Плейлист Beam</comment>
+    <comment xml:lang="tr">Beam oynatma listesi</comment>
+    <comment xml:lang="uk">Плейлист Beam</comment>
+    <comment xml:lang="vi">Danh sách phát Beam</comment>
+    <comment xml:lang="zh_CN">Beam 播放列表</comment>
+    <comment xml:lang="zh_TW">Beam 播放清單</comment>
     <sub-class-of type="application/json"/>
     <!-- Compiled Erlang modules share the suffix; where they are known too, the content decides. -->
     <magic priority="60">

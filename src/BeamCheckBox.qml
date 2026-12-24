@@ -7,7 +7,8 @@ CheckBox {
     readonly property int motion: theme.animations ? 1 : 0
     readonly property bool rounded: theme.radius > 0
     font.family: "monospace"; font.pixelSize: theme.fontSize
-    implicitHeight: 28; padding: 0; spacing: 8
+    // A long label takes a second line instead of losing its end.
+    implicitHeight: Math.max(28, contentItem.implicitHeight); padding: 0; spacing: 8
     indicator: Rectangle {
         id: track
         x: control.mirrored ? control.width - width : 0
@@ -29,6 +30,6 @@ CheckBox {
         text: control.text; font: control.font
         leftPadding: control.mirrored ? 0 : 46; rightPadding: control.mirrored ? 46 : 0
         color: theme.colors.foreground; opacity: control.enabled ? 1 : .45
-        verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+        verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap
     }
 }

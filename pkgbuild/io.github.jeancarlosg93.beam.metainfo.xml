@@ -5,27 +5,157 @@
   <project_license>MIT</project_license>
   <name>Beam</name>
   <summary>Play videos on a second screen while you control them from your desk</summary>
+  <summary xml:lang="ar">شغّل مقاطع الفيديو على شاشة ثانية وتحكّم بها من سطح مكتبك</summary>
   <summary xml:lang="da">Vis video på en ekstra skærm, og styr den fra dit skrivebord</summary>
+  <summary xml:lang="de">Zeige Videos auf einem zweiten Bildschirm und steuere sie von deinem Platz aus</summary>
+  <summary xml:lang="es">Reproduce videos en otra pantalla mientras los controlas desde tu escritorio</summary>
+  <summary xml:lang="fr">Projetez des vidéos sur un second écran et pilotez-les depuis votre poste</summary>
+  <summary xml:lang="hi">दूसरी स्क्रीन पर वीडियो चलाएँ और उसे अपने डेस्कटॉप से कंट्रोल करें</summary>
+  <summary xml:lang="id">Putar video di layar kedua dan kendalikan dari desktop Anda</summary>
+  <summary xml:lang="it">Riproduci video su un secondo schermo e controllali dalla tua postazione</summary>
+  <summary xml:lang="ja">2 台目の画面で動画を再生し、手元のデスクトップから操作</summary>
+  <summary xml:lang="ko">두 번째 화면에 영상을 재생하고 내 데스크톱에서 제어</summary>
+  <summary xml:lang="nl">Speel video’s af op een tweede scherm en bedien ze vanaf je eigen plek</summary>
+  <summary xml:lang="pl">Odtwarzaj filmy na drugim ekranie i steruj nimi ze swojego miejsca</summary>
+  <summary xml:lang="pt">Reproduz vídeos num segundo ecrã e controla-os a partir do teu lugar</summary>
+  <summary xml:lang="pt-BR">Exiba vídeos em uma segunda tela e controle tudo da sua mesa</summary>
+  <summary xml:lang="ru">Показывайте видео на втором экране и управляйте им со своего места</summary>
+  <summary xml:lang="tr">Videoları ikinci bir ekranda oynatın, kendi masaüstünüzden yönetin</summary>
+  <summary xml:lang="uk">Показуйте відео на другому екрані та керуйте ним зі свого місця</summary>
+  <summary xml:lang="vi">Phát video trên màn hình thứ hai và điều khiển ngay từ máy của bạn</summary>
+  <summary xml:lang="zh-CN">在第二块屏幕上播放视频，在自己的桌面上操控</summary>
+  <summary xml:lang="zh-TW">在第二個螢幕上播放影片，在自己的桌面上操控</summary>
   <description>
     <p>
       Beam runs a screening from one window. The audience sees only the video, on a second monitor, TV or projector,
       while you prepare the next one in private.
     </p>
-    <p xml:lang="da">
-      Beam styrer en filmvisning fra ét vindue. Publikum ser kun videoen på en ekstra skærm, et tv eller en projektor,
-      mens du forbereder den næste for dig selv.
-    </p>
+    <p xml:lang="ar">يدير Beam العرض كاملًا من نافذة واحدة. لا يرى الجمهور سوى الفيديو، على شاشة ثانية أو تلفاز أو جهاز عرض، بينما تجهّز أنت الفيديو التالي دون أن يراه أحد.</p>
+    <p xml:lang="da">Beam styrer en filmvisning fra ét vindue. Publikum ser kun videoen på en ekstra skærm, et tv eller en projektor, mens du forbereder den næste for dig selv.</p>
+    <p xml:lang="de">Beam steuert eine ganze Vorführung aus einem Fenster. Das Publikum sieht nur das Video, auf einem zweiten Monitor, Fernseher oder Projektor, während du das nächste privat vorbereitest.</p>
+    <p xml:lang="es">Beam maneja toda la función desde una sola ventana. El público solo ve el video, en un segundo monitor, una TV o un proyector, mientras tú preparas el siguiente en privado.</p>
+    <p xml:lang="fr">Beam pilote toute une projection depuis une seule fenêtre. Le public ne voit que la vidéo, sur un second moniteur, une TV ou un projecteur, pendant que vous préparez la suivante en privé.</p>
+    <p xml:lang="hi">Beam एक ही विंडो से पूरी स्क्रीनिंग चलाता है। दर्शकों को दूसरे मॉनिटर, टीवी या प्रोजेक्टर पर सिर्फ़ वीडियो दिखता है, और इस बीच आप अगला वीडियो उन्हें दिखाए बिना तैयार करते हैं।</p>
+    <p xml:lang="id">Beam menjalankan seluruh penayangan dari satu jendela. Penonton hanya melihat videonya di monitor kedua, TV, atau proyektor, sementara Anda menyiapkan video berikutnya tanpa terlihat.</p>
+    <p xml:lang="it">Beam gestisce un’intera proiezione da una sola finestra. Il pubblico vede solo il video, su un secondo monitor, una TV o un proiettore, mentre tu prepari il prossimo in privato.</p>
+    <p xml:lang="ja">Beam なら、上映のすべてを 1 つのウィンドウで進められます。2 台目のモニター、テレビ、プロジェクターで観客に見えるのは動画だけ。その間に、次の動画を手元で準備できます。</p>
+    <p xml:lang="ko">Beam은 창 하나로 상영 전체를 진행합니다. 관객에게는 두 번째 모니터, TV 또는 프로젝터의 영상만 보이고, 그동안 다음 영상을 관객 모르게 준비할 수 있습니다.</p>
+    <p xml:lang="nl">Beam regelt een hele vertoning vanuit één venster. Het publiek ziet alleen de video, op een tweede monitor, tv of projector, terwijl jij de volgende privé klaarzet.</p>
+    <p xml:lang="pl">Beam prowadzi całą projekcję z jednego okna. Widzowie widzą tylko film na drugim monitorze, telewizorze lub projektorze, a Ty w tym czasie prywatnie przygotowujesz następny.</p>
+    <p xml:lang="pt">O Beam conduz toda a projeção a partir de uma só janela. O público vê apenas o vídeo, num segundo monitor, TV ou projetor, enquanto preparas o seguinte em privado.</p>
+    <p xml:lang="pt-BR">O Beam comanda uma exibição inteira a partir de uma única janela. O público vê só o vídeo, em um segundo monitor, TV ou projetor, enquanto você prepara o próximo em modo privado.</p>
+    <p xml:lang="ru">Beam ведёт весь показ из одного окна. Зрители видят только видео на втором мониторе, телевизоре или проекторе, пока вы незаметно для них готовите следующее.</p>
+    <p xml:lang="tr">Beam, gösterimin tamamını tek bir pencereden yönetir. İzleyiciler ikinci monitörde, TV’de veya projektörde yalnızca videoyu görür; siz de bu sırada bir sonrakini kimseye göstermeden hazırlarsınız.</p>
+    <p xml:lang="uk">Beam веде весь показ з одного вікна. Глядачі бачать лише відео на другому моніторі, телевізорі чи проєкторі, поки ви непомітно для них готуєте наступне.</p>
+    <p xml:lang="vi">Beam điều hành cả buổi chiếu từ một cửa sổ. Khán giả chỉ thấy video trên màn hình thứ hai, TV hoặc máy chiếu, còn bạn chuẩn bị video tiếp theo mà không ai thấy.</p>
+    <p xml:lang="zh-CN">Beam 用一个窗口就能掌控整场放映。观众只会在第二台显示器、电视或投影仪上看到视频，而你可以在自己的屏幕上悄悄准备下一个。</p>
+    <p xml:lang="zh-TW">Beam 用一個視窗就能掌控整場放映。觀眾只會在第二台顯示器、電視或投影機上看到影片，而你可以在自己的螢幕上先準備下一部。</p>
     <ul>
       <li>Cue the next video, its start, tracks and volume without touching what is on air</li>
+      <li xml:lang="ar">جهّز بداية الفيديو التالي ومساراته ومستوى صوته دون المساس بما يُعرض الآن</li>
       <li xml:lang="da">Gør den næste video, dens start, spor og lydstyrke klar uden at røre det, der vises</li>
+      <li xml:lang="de">Bereite das nächste Video samt Beginn, Spuren und Lautstärke vor, ohne die laufende Wiedergabe zu stören</li>
+      <li xml:lang="es">Prepara el siguiente video, con su inicio, sus pistas y su volumen, sin tocar lo que está al aire</li>
+      <li xml:lang="fr">Préparez la vidéo suivante, son début, ses pistes et son volume sans toucher à ce qui est à l’écran</li>
+      <li xml:lang="hi">अगले वीडियो की शुरुआत, ट्रैक और वॉल्यूम तैयार करें, चल रहे वीडियो को छेड़े बिना</li>
+      <li xml:lang="id">Siapkan awal, trek, dan volume video berikutnya tanpa mengganggu yang sedang tayang</li>
+      <li xml:lang="it">Prepara il prossimo video, con inizio, tracce e volume, senza toccare ciò che è in onda</li>
+      <li xml:lang="ja">上映中の映像に触れずに、次の動画の開始位置、トラック、音量を準備</li>
+      <li xml:lang="ko">재생 중인 영상을 건드리지 않고 다음 영상의 시작 지점, 트랙, 볼륨 준비</li>
+      <li xml:lang="nl">Zet de volgende video klaar, met begin, sporen en volume, zonder aan te raken wat nu te zien is</li>
+      <li xml:lang="pl">Przygotuj następny film, jego początek, ścieżki i głośność, nie ruszając tego, co widzą widzowie</li>
+      <li xml:lang="pt">Prepara o vídeo seguinte, com início, faixas e volume, sem mexer no que está no ar</li>
+      <li xml:lang="pt-BR">Prepare o próximo vídeo, com início, faixas e volume, sem mexer no que está no ar</li>
+      <li xml:lang="ru">Готовьте следующее видео, его начало, дорожки и громкость, не трогая то, что на экране</li>
+      <li xml:lang="tr">Yayındakine dokunmadan sonraki videonun başlangıcını, parçalarını ve ses düzeyini hazırlayın</li>
+      <li xml:lang="uk">Готуйте наступне відео, його початок, доріжки та гучність, не чіпаючи того, що на екрані</li>
+      <li xml:lang="vi">Chuẩn bị điểm bắt đầu, các rãnh và âm lượng của video tiếp theo mà không ảnh hưởng đến video đang phát</li>
+      <li xml:lang="zh-CN">提前设好下一个视频的起始时间、音轨、字幕和音量，不影响正在播出的画面</li>
+      <li xml:lang="zh-TW">預先設好下一部影片的起始時間、音軌、字幕與音量，不影響正在播出的畫面</li>
       <li>Watch both the cue and the output in real time</li>
+      <li xml:lang="ar">شاهد الفيديو الجاهز والخرج معًا في الوقت الفعلي</li>
       <li xml:lang="da">Se både den klargjorte video og udgangen i realtid</li>
+      <li xml:lang="de">Behalte Vorbereitung und Ausgabe in Echtzeit im Blick</li>
+      <li xml:lang="es">Mira en tiempo real tanto el video preparado como la salida</li>
+      <li xml:lang="fr">Suivez en temps réel la vidéo préparée et la sortie</li>
+      <li xml:lang="hi">तैयार वीडियो और आउटपुट, दोनों को रीयल टाइम में देखें</li>
+      <li xml:lang="id">Pantau video siap tayang dan keluaran secara langsung</li>
+      <li xml:lang="it">Segui in tempo reale sia il video preparato sia l’uscita</li>
+      <li xml:lang="ja">再生待ちの動画と出力の両方をリアルタイムで確認</li>
+      <li xml:lang="ko">준비된 영상과 출력을 실시간으로 함께 확인</li>
+      <li xml:lang="nl">Volg de klaargezette video en de uitvoer in realtime</li>
+      <li xml:lang="pl">Obserwuj przygotowany film i wyjście w czasie rzeczywistym</li>
+      <li xml:lang="pt">Acompanha em tempo real o vídeo preparado e a saída</li>
+      <li xml:lang="pt-BR">Acompanhe em tempo real o vídeo preparado e a saída</li>
+      <li xml:lang="ru">Следите за подготовленным видео и выводом в реальном времени</li>
+      <li xml:lang="tr">Hazırlanan videoyu ve çıkışı gerçek zamanlı izleyin</li>
+      <li xml:lang="uk">Стежте за підготовленим відео та виведенням у реальному часі</li>
+      <li xml:lang="vi">Theo dõi cả video chờ phát lẫn đầu ra theo thời gian thực</li>
+      <li xml:lang="zh-CN">实时查看待播视频和输出画面</li>
+      <li xml:lang="zh-TW">即時監看待播影片與輸出畫面</li>
       <li>Black out the picture at once, with or without sound</li>
+      <li xml:lang="ar">اجعل الصورة سوداء فورًا، مع الصوت أو بدونه</li>
       <li xml:lang="da">Sortlæg billedet med det samme, med eller uden lyd</li>
+      <li xml:lang="de">Schalte das Bild sofort schwarz, mit oder ohne Ton</li>
+      <li xml:lang="es">Pon la imagen en negro al instante, con o sin sonido</li>
+      <li xml:lang="fr">Passez l’image au noir d’un coup, avec ou sans le son</li>
+      <li xml:lang="hi">तस्वीर को तुरंत काला करें, आवाज़ के साथ या उसके बिना</li>
+      <li xml:lang="id">Gelapkan gambar seketika, dengan atau tanpa suara</li>
+      <li xml:lang="it">Fai buio all’istante, con o senza audio</li>
+      <li xml:lang="ja">映像を瞬時に暗転。音声は流したままでも、止めても</li>
+      <li xml:lang="ko">화면을 즉시 암전, 소리는 켜 두거나 끄기</li>
+      <li xml:lang="nl">Zet het beeld direct op zwart, met of zonder geluid</li>
+      <li xml:lang="pl">Wygaś obraz w jednej chwili, z dźwiękiem lub bez</li>
+      <li xml:lang="pt">Põe a imagem a negro num instante, com ou sem som</li>
+      <li xml:lang="pt-BR">Deixe a tela preta na hora, com ou sem som</li>
+      <li xml:lang="ru">Мгновенно затемняйте изображение, со звуком или без</li>
+      <li xml:lang="tr">Görüntüyü anında karartın; ses isterseniz sürsün, isterseniz sussun</li>
+      <li xml:lang="uk">Миттєво затемнюйте зображення, зі звуком або без</li>
+      <li xml:lang="vi">Tắt hình ngay lập tức, có hoặc không có tiếng</li>
+      <li xml:lang="zh-CN">让画面立即变黑，声音可以保留，也可以关闭</li>
+      <li xml:lang="zh-TW">讓畫面立刻變黑，聲音可以保留，也可以關閉</li>
       <li>Play to a connected display or a Chromecast</li>
+      <li xml:lang="ar">شغّل على شاشة موصولة أو على Chromecast</li>
       <li xml:lang="da">Vis på en tilsluttet skærm eller en Chromecast</li>
+      <li xml:lang="de">Zeige Videos auf einem verbundenen Bildschirm oder über Chromecast</li>
+      <li xml:lang="es">Reproduce en una pantalla conectada o en un Chromecast</li>
+      <li xml:lang="fr">Diffusez sur un écran connecté ou sur un Chromecast</li>
+      <li xml:lang="hi">जुड़े हुए डिस्प्ले या Chromecast पर चलाएँ</li>
+      <li xml:lang="id">Putar ke layar yang tersambung atau ke Chromecast</li>
+      <li xml:lang="it">Riproduci su uno schermo collegato o su un Chromecast</li>
+      <li xml:lang="ja">接続したディスプレイでも Chromecast でも再生</li>
+      <li xml:lang="ko">연결된 디스플레이 또는 Chromecast에서 재생</li>
+      <li xml:lang="nl">Speel af op een aangesloten scherm of een Chromecast</li>
+      <li xml:lang="pl">Odtwarzaj na podłączonym ekranie lub na Chromecaście</li>
+      <li xml:lang="pt">Reproduz num ecrã ligado por cabo ou num Chromecast</li>
+      <li xml:lang="pt-BR">Reproduza em uma tela conectada ou em um Chromecast</li>
+      <li xml:lang="ru">Показывайте на подключённом экране или через Chromecast</li>
+      <li xml:lang="tr">Bağlı bir ekranda veya Chromecast’te oynatın</li>
+      <li xml:lang="uk">Показуйте на підключеному екрані або через Chromecast</li>
+      <li xml:lang="vi">Phát ra màn hình đã kết nối hoặc Chromecast</li>
+      <li xml:lang="zh-CN">在已连接的显示器或 Chromecast 上播放</li>
+      <li xml:lang="zh-TW">在已連接的顯示器或 Chromecast 上播放</li>
       <li>Save playlists, or exchange them as M3U</li>
+      <li xml:lang="ar">احفظ قوائم التشغيل، أو استوردها وصدّرها بتنسيق M3U</li>
       <li xml:lang="da">Gem afspilningslister, eller udveksl dem som M3U</li>
+      <li xml:lang="de">Speichere Wiedergabelisten oder tausche sie als M3U aus</li>
+      <li xml:lang="es">Guarda listas de reproducción o intercámbialas como M3U</li>
+      <li xml:lang="fr">Enregistrez vos listes de lecture ou échangez-les au format M3U</li>
+      <li xml:lang="hi">प्लेलिस्ट सहेजें, या M3U में इंपोर्ट और एक्सपोर्ट करें</li>
+      <li xml:lang="id">Simpan daftar putar, atau impor dan ekspor sebagai M3U</li>
+      <li xml:lang="it">Salva le playlist o scambiale in formato M3U</li>
+      <li xml:lang="ja">プレイリストを保存、または M3U で読み書き</li>
+      <li xml:lang="ko">재생목록 저장, M3U로 가져오기 및 내보내기</li>
+      <li xml:lang="nl">Bewaar afspeellijsten of wissel ze uit als M3U</li>
+      <li xml:lang="pl">Zapisuj playlisty lub wymieniaj się nimi w formacie M3U</li>
+      <li xml:lang="pt">Guarda playlists ou troca-as no formato M3U</li>
+      <li xml:lang="pt-BR">Salve playlists ou troque-as no formato M3U</li>
+      <li xml:lang="ru">Сохраняйте плейлисты или обменивайтесь ими в формате M3U</li>
+      <li xml:lang="tr">Oynatma listelerini kaydedin veya M3U olarak içe ve dışa aktarın</li>
+      <li xml:lang="uk">Зберігайте плейлисти або обмінюйтеся ними у форматі M3U</li>
+      <li xml:lang="vi">Lưu danh sách phát, hoặc nhập và xuất dưới dạng M3U</li>
+      <li xml:lang="zh-CN">保存播放列表，或以 M3U 格式导入和导出</li>
+      <li xml:lang="zh-TW">儲存播放清單，或以 M3U 格式匯入與匯出</li>
     </ul>
   </description>
   <launchable type="desktop-id">beam.desktop</launchable>
@@ -41,15 +171,64 @@
   <screenshots>
     <screenshot type="default">
       <caption>One video on air while the next is prepared</caption>
+      <caption xml:lang="ar">فيديو يُعرض الآن بينما يُجهَّز التالي</caption>
+      <caption xml:lang="da">Én video vises, mens den næste gøres klar</caption>
+      <caption xml:lang="de">Ein Video läuft, während das nächste vorbereitet wird</caption>
+      <caption xml:lang="es">Un video al aire mientras se prepara el siguiente</caption>
+      <caption xml:lang="fr">Une vidéo à l’écran pendant que la suivante se prépare</caption>
+      <caption xml:lang="hi">एक वीडियो चल रहा है और अगला तैयार हो रहा है</caption>
+      <caption xml:lang="id">Satu video sedang tayang sementara yang berikutnya disiapkan</caption>
+      <caption xml:lang="it">Un video in onda mentre si prepara il prossimo</caption>
+      <caption xml:lang="ja">1 本を上映しながら、次の動画を準備</caption>
+      <caption xml:lang="ko">영상 하나를 재생하는 동안 다음 영상 준비</caption>
+      <caption xml:lang="nl">De ene video is te zien terwijl de volgende wordt klaargezet</caption>
+      <caption xml:lang="pl">Jeden film dla widzów, następny w przygotowaniu</caption>
+      <caption xml:lang="pt">Um vídeo no ar enquanto se prepara o seguinte</caption>
+      <caption xml:lang="pt-BR">Um vídeo no ar enquanto o próximo é preparado</caption>
+      <caption xml:lang="ru">Одно видео на экране, следующее уже готовится</caption>
+      <caption xml:lang="tr">Bir video yayındayken sonraki hazırlanıyor</caption>
+      <caption xml:lang="uk">Одне відео на екрані, наступне вже готується</caption>
+      <caption xml:lang="vi">Một video đang phát trong khi video tiếp theo được chuẩn bị</caption>
+      <caption xml:lang="zh-CN">一个视频正在播出，下一个正在准备</caption>
+      <caption xml:lang="zh-TW">一部影片正在播出，下一部正在準備</caption>
       <image>https://raw.githubusercontent.com/jeancarlosg93/beam/master/docs/screenshots/dark.png</image>
     </screenshot>
     <screenshot>
       <caption>The same screening in a light theme</caption>
+      <caption xml:lang="ar">العرض نفسه بسمة فاتحة</caption>
+      <caption xml:lang="da">Den samme filmvisning i et lyst tema</caption>
+      <caption xml:lang="de">Dieselbe Vorführung in einem hellen Design</caption>
+      <caption xml:lang="es">La misma función con un tema claro</caption>
+      <caption xml:lang="fr">La même projection avec un thème clair</caption>
+      <caption xml:lang="hi">वही स्क्रीनिंग लाइट थीम में</caption>
+      <caption xml:lang="id">Penayangan yang sama dengan tema terang</caption>
+      <caption xml:lang="it">La stessa proiezione con un tema chiaro</caption>
+      <caption xml:lang="ja">ライトテーマで見る同じ上映</caption>
+      <caption xml:lang="ko">밝은 테마로 본 같은 상영 화면</caption>
+      <caption xml:lang="nl">Dezelfde vertoning in een licht thema</caption>
+      <caption xml:lang="pl">Ta sama projekcja w jasnym motywie</caption>
+      <caption xml:lang="pt">A mesma projeção com um tema claro</caption>
+      <caption xml:lang="pt-BR">A mesma exibição em um tema claro</caption>
+      <caption xml:lang="ru">Тот же показ в светлой теме</caption>
+      <caption xml:lang="tr">Aynı gösterim açık temada</caption>
+      <caption xml:lang="uk">Той самий показ у світлій темі</caption>
+      <caption xml:lang="vi">Cùng buổi chiếu đó trong giao diện sáng</caption>
+      <caption xml:lang="zh-CN">浅色主题下的同一场放映</caption>
+      <caption xml:lang="zh-TW">淺色主題下的同一場放映</caption>
       <image>https://raw.githubusercontent.com/jeancarlosg93/beam/master/docs/screenshots/light.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-24">
+      <description>
+        <p>
+          Beam speaks 19 more languages and follows the one you pick in Omarchy. The window mirrors for Arabic, and
+          controls keep their words in the smallest window in every language.
+        </p>
+      </description>
+      <url>https://github.com/jeancarlosg93/beam/blob/master/docs/release-0.4.0.md</url>
+    </release>
     <release version="0.3.0" date="2026-12-24">
       <description>
         <p>

@@ -46,14 +46,14 @@ ColumnLayout {
             }
         }
         Label {
-            text: monitor.label
-            font.pixelSize: Math.max(11, Math.round(theme.fontSize * .92)); font.letterSpacing: 1.2
-            font.capitalization: Font.AllUppercase; font.weight: Font.DemiBold
+            text: translator.upper(monitor.label); Accessible.name: monitor.label
+            font.pixelSize: Math.max(11, Math.round(theme.fontSize * .92)); font.letterSpacing: translator.joined ? 0 : 1.2
+            font.weight: Font.DemiBold
             color: monitor.blackout ? theme.colors.red : monitor.live ? theme.accent : theme.colors.light_foreground
             Behavior on color { ColorAnimation { duration: 240 * monitor.motion } }
         }
         Label {
-            Layout.fillWidth: true; text: monitor.detail; textFormat: Text.PlainText; elide: Text.ElideRight
+            Layout.fillWidth: true; text: monitor.detail; horizontalAlignment: Text.AlignLeft; textFormat: Text.PlainText; elide: Text.ElideRight
             font.pixelSize: Math.max(11, Math.round(theme.fontSize * .92)); color: theme.colors.light_foreground
         }
         RowLayout { id: toolRow; spacing: 4 }
@@ -97,12 +97,14 @@ ColumnLayout {
                 Timer { id: patience; interval: 400; onTriggered: slate.waited = true }
                 visible: !monitor.hasPicture && waited
                 Label {
-                    id: slateTitle
+                    id: slateTitle; objectName: "slateTitle"
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    // A state may be long in some languages; with a badge and a detail around it there is one line.
+                    wrapMode: monitor.badge.length && monitor.slateDetail.length ? Text.NoWrap : Text.WordWrap; maximumLineCount: 2
                     textFormat: Text.PlainText
                     text: monitor.slateTitle; color: monitor.blackout ? "#ff5c6c" : "white"
                     font.pixelSize: theme.fontSize + 2; font.weight: Font.DemiBold
-                    font.letterSpacing: monitor.blackout ? 2 : 0
+                    font.letterSpacing: monitor.blackout && !translator.joined ? 2 : 0
                     Behavior on text {
                         SequentialAnimation {
                             NumberAnimation { target: slate; property: "opacity"; to: 0; duration: 90 * monitor.motion }
@@ -130,7 +132,7 @@ ColumnLayout {
             Label {
                 anchors.centerIn: parent
                 text: qsTr("BLACKOUT"); color: "#ff5c6c"
-                font.pixelSize: theme.fontSize + 2; font.weight: Font.Bold; font.letterSpacing: 2
+                font.pixelSize: theme.fontSize + 2; font.weight: Font.Bold; font.letterSpacing: translator.joined ? 0 : 2
                 opacity: monitor.blackout ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 200 * monitor.motion } }
             }
@@ -150,7 +152,6 @@ ColumnLayout {
                     height: parent.height; color: theme.accent
                     // Whole pixels: between them there is nothing to redraw.
                     width: Math.round(parent.width * Math.max(0, Math.min(1, monitor.progress)))
-                    x: LayoutMirroring.enabled ? parent.width - width : 0
                     id: played
                     Behavior on width { id: glide; enabled: Math.abs(glide.targetValue - played.width) > 4; NumberAnimation { duration: 240 * monitor.motion } }
                 }

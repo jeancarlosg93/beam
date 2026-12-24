@@ -5,6 +5,7 @@
 #include "translator.h"
 #include <QFile>
 #include <QElapsedTimer>
+#include <QFontMetricsF>
 #include <QAbstractItemModelTester>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -1737,6 +1738,136 @@ private slots:
     Translator tr(dir.filePath("language"), dir.path());
     QCOMPARE(tr.language(), QString("da"));
     QCOMPARE(tr.translate("Main", "Playlist"), QString("Afspilningsliste"));
+  }
+  void languageRules() {
+    // Each language counts in its own way, and capitals and joined letters differ.
+    const auto language = [&](const QByteArray &code) {
+      QVERIFY(write(dir.filePath("rules"), code + "\n"));
+    };
+    language("tr");
+    Translator tr(dir.filePath("rules"));
+    QCOMPARE(tr.upper("Çıkış listesi"), QString("ÇIKIŞ LİSTESİ"));
+    QVERIFY(!tr.joined());
+    language("ar");
+    QTRY_COMPARE(tr.language(), QString("ar"));
+    QVERIFY(tr.joined());
+    QCOMPARE(QGuiApplication::layoutDirection(), Qt::RightToLeft);
+    language("es-MX"); // Omarchy's Spanish; the catalog serves all of them.
+    QTRY_COMPARE(tr.language(), QString("es-MX"));
+    QCOMPARE(tr.translate("Main", "Settings"), QString("Configuración"));
+    QCOMPARE(QGuiApplication::layoutDirection(), Qt::LeftToRight);
+    language("en");
+    QTRY_COMPARE(tr.language(), QString("en"));
+    // A sentence that opens with a name still runs from right to left.
+    const QChar mark(0x200F);
+    const QString arabic = QString::fromUtf8("لم يستجب");
+    QCOMPARE(Translator::directed("mpv " + arabic), mark + ("mpv " + arabic));
+    QCOMPARE(Translator::directed("%1 " + arabic), mark + ("%1 " + arabic));
+    QCOMPARE(Translator::directed(arabic + " mpv"), arabic + " mpv");
+    QCOMPARE(Translator::directed("mpv: %1"), QString("mpv: %1"));
+  }
+  // Every control shows all its words in every language, in the smallest window.
+  void everyLanguageFits() {
+    QFont font("monospace");
+    font.setPixelSize(100);
+    QVERIFY2(QFontMetricsF(font).horizontalAdvance('i') < 90,
+             "There are no fonts, so every letter is a square; install the ones in .github/workflows/check.yml.");
+    Backend b(dir.filePath("fits.json"), true);
+    // Without animations, which would show the last language a little longer.
+    const QString hyprctl = dir.filePath("still");
+    QVERIFY(write(hyprctl, "#!/bin/sh\necho '{\"option\":\"animations:enabled\",\"bool\":false}'\n"));
+    QVERIFY(QFile::setPermissions(hyprctl, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    Theme theme(dir.filePath("no-theme"), nullptr, hyprctl, dir.filePath("no-events"));
+    QTRY_VERIFY(!theme.animations());
+    const QString file = dir.filePath("fits");
+    QVERIFY(write(file, "en\n"));
+    Translator translator(file);
+    QCoreApplication::installTranslator(&translator);
+    const auto done = qScopeGuard([&] {
+      QCoreApplication::removeTranslator(&translator);
+      QLocale::setDefault(QLocale::c());
+      QGuiApplication::setLayoutDirection(Qt::LeftToRight);
+    });
+    b.setPreviewEnabled(true);
+    qmlRegisterType<MpvView>("Beam", 1, 0, "MpvView");
+    QQmlApplicationEngine engine;
+    connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
+    engine.rootContext()->setContextProperty("backend", &b);
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("translator", &translator);
+    engine.load(QUrl("qrc:/Main.qml"));
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+    QVERIFY(window);
+    window->resize(620, 540);
+    QStringList cut;
+    const std::function<void(QQuickItem *, const QString &)> look = [&](QQuickItem *item, const QString &where) {
+      if (!item->isVisible())
+        return;
+      const QString text = item->property("text").toString();
+      if (item->inherits("QQuickText") && !text.isEmpty()) {
+        const QRectF place = item->mapRectToScene(item->boundingRect());
+        // Names of files and devices may end in an ellipsis; words on a control may not.
+        const bool control = item->parentItem() && item->parentItem()->inherits("QQuickAbstractButton");
+        const bool all = control || QStringList{"takeCaption", "slateTitle"}.contains(item->objectName());
+        if (place.left() < -1 || place.right() > window->width() + 1 ||
+            (all && (item->property("truncated").toBool() ||
+                     item->property("contentWidth").toReal() > item->width() + 1)))
+          cut << where + ": " + text;
+      }
+      for (auto *child : item->childItems())
+        look(child, where);
+    };
+    // Whether each monitor's title, which fades from one text to the next, has the new one.
+    const auto settled = [&] {
+      for (const auto *title : window->findChildren<QQuickItem *>("slateTitle")) {
+        const auto *well = title->parentItem();
+        while (well && !well->property("slateTitle").isValid())
+          well = well->parentItem();
+        if (!well || well->property("slateTitle") != title->property("text"))
+          return false;
+      }
+      return true;
+    };
+    QCOMPARE(window->findChildren<QQuickItem *>("slateTitle").size(), 2);
+    const auto catalogs = QDir(":/i18n").entryList({"*.json"});
+    QVERIFY(catalogs.size() > 2);
+    const auto lookEverywhere = [&](const QString &mode, const QString &name) {
+      auto *popup = window->findChild<QObject *>(name);
+      if (popup) {
+        QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+      }
+      // The language changes under the open window, as it does on the desktop.
+      for (const auto &catalog : catalogs) {
+        const QString code = QFileInfo(catalog).baseName();
+        QVERIFY(write(file, code.toUtf8() + "\n"));
+        QTRY_COMPARE(translator.language(), code);
+        QTest::qWait(20);
+        QTRY_VERIFY(settled());
+        look(popup ? popup->property("contentItem").value<QQuickItem *>() : window->contentItem(),
+             code + " " + mode + " " + name);
+      }
+      if (popup) {
+        QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+      }
+    };
+    lookEverywhere("empty", "window");
+    // MPEG-4 Part 2 needs a Chromecast copy, so everything about those shows too.
+    b.addFiles({QUrl::fromLocalFile(video), QUrl::fromLocalFile(video)});
+    b.cue(1);
+    for (const QString mode : {"local", "chromecast"}) {
+      b.setOutputMode(mode);
+      b.dismissError();
+      QTRY_VERIFY(mode == "local" || b.castPending());
+      for (const QString name : {"window", "settings", "shortcuts", "discard"}) {
+        lookEverywhere(mode, name);
+        if (QTest::currentTestFailed())
+          return;
+      }
+    }
+    cut.removeDuplicates();
+    QVERIFY2(cut.isEmpty(), qPrintable("does not fit:\n" + cut.join("\n")));
   }
   void qmlInteraction() {
     Backend b(dir.filePath("qml.json"),

@@ -19,6 +19,8 @@ ToolButton {
     implicitWidth: size; implicitHeight: size
     padding: (size - glyph) / 2
     Accessible.name: label
+    // The only arrow that points somewhere on screen: from Cue to Output, which trade places when mirrored.
+    Binding { target: control.contentItem; property: "rotation"; value: control.symbol === "take" && control.mirrored ? 180 : 0 }
     ToolTip.visible: hovered && label.length > 0; ToolTip.text: label; ToolTip.delay: 400
     scale: down ? (filled || accentFill ? .92 : .97) : 1
     Behavior on scale { NumberAnimation { duration: 160 * control.motion; easing.type: Easing.Bezier; easing.bezierCurve: [.23, 1, .32, 1, 1, 1] } }

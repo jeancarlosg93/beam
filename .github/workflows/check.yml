@@ -6,8 +6,11 @@ jobs:
     container: archlinux:base-devel
     steps:
       - uses: actions/checkout@v4
+      # With Omarchy's fonts, so that texts are as wide as on the desktop.
       - name: Dependencies
-        run: pacman -Syu --noconfirm qt6-base qt6-declarative qt6-wayland qt6-svg mpv ffmpeg dbus glib2 python appstream desktop-file-utils
+        run: >-
+          pacman -Syu --noconfirm qt6-base qt6-declarative qt6-wayland qt6-svg mpv ffmpeg dbus glib2 python
+          appstream desktop-file-utils ttf-jetbrains-mono noto-fonts noto-fonts-cjk
       - name: Build
         run: ./bin/build
       - name: Behavioral and interaction tests
