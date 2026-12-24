@@ -48,15 +48,15 @@ private:
     Mpris *m_owner;
 };
 
-// Beam's own launcher talks to a Beam that is finishing copies without a window.
+// Beam's own launcher talks to a Beam that is already running.
 class BeamControl : public QDBusAbstractAdaptor {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "io.github.jeancarlosg93.Beam")
 public:
     explicit BeamControl(Mpris *owner) : QDBusAbstractAdaptor(owner), m_owner(owner) {}
 public slots:
-    // Takes the files and shows the window again, so two Beams never write the
-    // same session. False with a window open: the caller starts its own.
+    // Adds the files to the playlist and shows the window, so two Beams never
+    // write the same session. What the audience sees does not change.
     bool Reopen(const QStringList &uris);
 private:
     Mpris *m_owner;

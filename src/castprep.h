@@ -17,6 +17,8 @@ public:
   explicit CastPrep(QObject *parent = nullptr);
   ~CastPrep() override;
   static QString cacheDirectory();
+  // The copy of a file with exactly this size and modification time.
+  static QString copyPath(const QString &path, qint64 size, qint64 modified);
   // Where the prepared copy of this item lives (whether or not it exists yet).
   QString output(const QueueItem &item) const;
   bool prepared(const QueueItem &item) const;
@@ -34,6 +36,7 @@ public:
   static void keepApplicationAlive(bool on);
 signals:
   void updated();
+  void itemChanged(const QString &id); // Its state(), or its copy.
   // Only the running job's percentage moved; nothing else changed.
   void progressed();
   void failed(const QString &title, const QString &message);

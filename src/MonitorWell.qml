@@ -34,11 +34,15 @@ ColumnLayout {
             visible: monitor.live || monitor.blackout
             implicitWidth: 8; implicitHeight: 8; radius: 4
             color: monitor.blackout ? theme.colors.red : theme.accent
-            SequentialAnimation on opacity {
-                running: monitor.live && !monitor.blackout && theme.animations; loops: Animation.Infinite
-                alwaysRunToEnd: true
-                NumberAnimation { to: .35; duration: 900; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
+            // Breathes in small steps: an animation would redraw the whole window at the
+            // display's full rate for as long as a video plays.
+            property int step: 0
+            opacity: .675 + .325 * Math.cos(step * Math.PI / 9)
+            Timer {
+                running: monitor.live && !monitor.blackout && theme.animations
+                interval: 100; repeat: true
+                onTriggered: parent.step = (parent.step + 1) % 18
+                onRunningChanged: parent.step = 0
             }
         }
         Label {
@@ -49,7 +53,7 @@ ColumnLayout {
             Behavior on color { ColorAnimation { duration: 240 * monitor.motion } }
         }
         Label {
-            Layout.fillWidth: true; text: monitor.detail; elide: Text.ElideRight
+            Layout.fillWidth: true; text: monitor.detail; textFormat: Text.PlainText; elide: Text.ElideRight
             font.pixelSize: Math.max(11, Math.round(theme.fontSize * .92)); color: theme.colors.light_foreground
         }
         RowLayout { id: toolRow; spacing: 4 }
@@ -111,7 +115,7 @@ ColumnLayout {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter
                     visible: text.length > 0 && well.height > 90
                     wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                    text: monitor.slateDetail; color: Qt.rgba(1, 1, 1, .72)
+                    text: monitor.slateDetail; textFormat: Text.PlainText; color: Qt.rgba(1, 1, 1, .72)
                     font.pixelSize: Math.max(11, Math.round(theme.fontSize * .92))
                 }
             }
@@ -134,7 +138,7 @@ ColumnLayout {
                 visible: monitor.badge.length > 0
                 anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 8
                 leftPadding: 7; rightPadding: 7; topPadding: 3; bottomPadding: 3
-                text: monitor.badge; color: monitor.live ? theme.accentForeground : "white"
+                text: monitor.badge; textFormat: Text.PlainText; color: monitor.live ? theme.accentForeground : "white"
                 font.pixelSize: Math.max(11, Math.round(theme.fontSize * .92))
                 background: Rectangle { color: monitor.live ? theme.accent : "#b8000000"; radius: Math.min(3, theme.radius) }
             }
@@ -144,9 +148,11 @@ ColumnLayout {
                 height: 3; color: Qt.rgba(1, 1, 1, .18)
                 Rectangle {
                     height: parent.height; color: theme.accent
-                    width: parent.width * Math.max(0, Math.min(1, monitor.progress))
+                    // Whole pixels: between them there is nothing to redraw.
+                    width: Math.round(parent.width * Math.max(0, Math.min(1, monitor.progress)))
                     x: LayoutMirroring.enabled ? parent.width - width : 0
-                    Behavior on width { NumberAnimation { duration: 240 * monitor.motion } }
+                    id: played
+                    Behavior on width { id: glide; enabled: Math.abs(glide.targetValue - played.width) > 4; NumberAnimation { duration: 240 * monitor.motion } }
                 }
             }
         }

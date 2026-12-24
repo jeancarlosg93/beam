@@ -1,5 +1,6 @@
 // Theme watching follows Omacut (MIT, David Heinemeier Hansson).
 #include "theme.h"
+#include "childprocess.h"
 
 #include <QColor>
 #include <QDir>
@@ -11,7 +12,7 @@
 #include <QStandardPaths>
 #include <cmath>
 
-Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
+Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &events)
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
     m_debounce.setSingleShot(true);
@@ -53,10 +54,31 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
             emit changed();
         }
     });
-    m_roundingPoll.setInterval(1000);
-    connect(&m_roundingPoll, &QTimer::timeout, this, &Theme::refreshRounding);
-    if (!m_hyprctl.isEmpty())
+    // Hyprland says when its config was reloaded, which every Omarchy setting
+    // does; only without its event socket are the options asked for on a timer.
+    endWithBeam(m_roundingProcess);
+    m_eventsPath = !events.isEmpty() ? events
+                 : qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/" +
+                       qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket2.sock";
+    m_roundingPoll.setInterval(5000);
+    connect(&m_roundingPoll, &QTimer::timeout, this, [this] {
+        refreshRounding();
+        if (m_events.state() == QLocalSocket::UnconnectedState)
+            m_events.connectToServer(m_eventsPath, QIODevice::ReadOnly);
+    });
+    connect(&m_events, &QLocalSocket::connected, this, [this] { m_roundingPoll.stop(); refreshRounding(); });
+    connect(&m_events, &QLocalSocket::disconnected, this, [this] { m_eventsBuffer.clear(); m_roundingPoll.start(); });
+    connect(&m_events, &QLocalSocket::readyRead, this, [this] {
+        m_eventsBuffer += m_events.readAll();
+        const auto end = m_eventsBuffer.lastIndexOf('\n') + 1;
+        if (m_eventsBuffer.first(end).contains("configreloaded>>"))
+            m_debounce.start();
+        m_eventsBuffer.remove(0, end);
+    });
+    if (!m_hyprctl.isEmpty()) {
         m_roundingPoll.start();
+        m_events.connectToServer(m_eventsPath, QIODevice::ReadOnly);
+    }
     reload();
 }
 

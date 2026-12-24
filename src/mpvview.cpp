@@ -1,5 +1,5 @@
 #include "mpvview.h"
-#include <QPointer>
+#include <QFile>
 #include <QQuickWindow>
 #include <QSGSimpleTextureNode>
 #include <clocale>
@@ -20,6 +20,13 @@ MpvView::MpvView(QQuickItem *parent) : QQuickItem(parent) {
       setHasFrame(false);
   });
   connect(&m_followTimer, &QTimer::timeout, this, &MpvView::follow);
+  // Sound alone never brings a picture; say so instead of loading forever.
+  m_pictureTimer.setInterval(2500);
+  m_pictureTimer.setSingleShot(true);
+  connect(&m_pictureTimer, &QTimer::timeout, this, [this] {
+    if (!m_current && !m_hidden)
+      setFailed(true);
+  });
 }
 MpvView::~MpvView() { destroy(); }
 bool MpvView::create() {
@@ -37,11 +44,13 @@ bool MpvView::create() {
       {"idle", "yes"},           {"keep-open", "yes"},
       // At the end it must not pause itself, or a later seek would stay frozen.
       {"keep-open-pause", "no"},
-      {"pause", "yes"},          {"hwdec", "auto-copy"},
+      {"pause", "yes"},          {"hwdec", "auto-copy-safe"},
       {"hr-seek", "yes"},        {"osd-level", "0"},
       {"image-display-duration", "inf"},
       {"input-default-bindings", "no"},
-      {"sws-scaler", "bilinear"}};
+      // A monitor is small: one thread and a simple filter are plenty.
+      {"zimg-scaler", "bilinear"}, {"zimg-dither", "no"},
+      {"zimg-threads", "1"},       {"sws-scaler", "bilinear"}};
   for (const auto &[name, value] : options)
     mpv_set_option_string(m_mpv, name, value);
   if (mpv_initialize(m_mpv) < 0) {
@@ -64,8 +73,9 @@ bool MpvView::create() {
       m_mpv,
       [](void *self) {
         auto *view = static_cast<MpvView *>(self);
-        QMetaObject::invokeMethod(view, [view] { view->drainEvents(); },
-                                  Qt::QueuedConnection);
+        if (!view->m_draining.exchange(true))
+          QMetaObject::invokeMethod(view, [view] { view->drainEvents(); },
+                                    Qt::QueuedConnection);
       },
       this);
   m_quit = false;
@@ -120,6 +130,16 @@ void MpvView::renderLoop() {
         mpv_render_context_update(m_render) & MPV_RENDER_UPDATE_FRAME;
     if (!frame && !redraw)
       continue;
+    if (m_hidden) {
+      // Keeps the clock running without converting pictures nobody sees.
+      int skip = 1, wait = frame;
+      mpv_render_param params[] = {
+          {MPV_RENDER_PARAM_SKIP_RENDERING, &skip},
+          {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &wait},
+          {MPV_RENDER_PARAM_INVALID, nullptr}};
+      mpv_render_context_render(m_render, params);
+      continue;
+    }
     // Reuse a buffer nobody is displaying any more.
     QImage *buffer = nullptr;
     for (auto &candidate : pool)
@@ -179,6 +199,8 @@ void MpvView::frameReady(int epoch) {
   m_dirtyImage = true;
   m_current = true;
   m_holdTimer.stop();
+  m_pictureTimer.stop();
+  setFailed(false);
   setHasFrame(true);
   update();
 }
@@ -235,8 +257,29 @@ void MpvView::geometryChange(const QRectF &now, const QRectF &before) {
 }
 void MpvView::itemChange(ItemChange change, const ItemChangeData &data) {
   QQuickItem::itemChange(change, data);
+  if (change == ItemSceneChange) {
+    if (m_window)
+      m_window->removeEventFilter(this);
+    m_window = data.window;
+    if (m_window)
+      m_window->installEventFilter(this);
+    updateHidden();
+  }
   if (change == ItemDevicePixelRatioHasChanged || change == ItemSceneChange)
     resizeTarget();
+}
+bool MpvView::eventFilter(QObject *object, QEvent *event) {
+  if (object == m_window && event->type() == QEvent::Expose)
+    updateHidden();
+  return QQuickItem::eventFilter(object, event);
+}
+void MpvView::updateHidden() {
+  const bool hidden = m_window && !m_window->isExposed();
+  if (!m_hidden.exchange(hidden) || hidden || !m_mpv)
+    return;
+  wakeRenderer(); // Catch up with the picture of this moment.
+  if (m_stage == Showing && !m_current)
+    m_pictureTimer.start();
 }
 void MpvView::resizeTarget() {
   if (width() < 1 || height() < 1)
@@ -273,6 +316,7 @@ void MpvView::load() {
   setFailed(false);
   if (m_source.isEmpty()) {
     m_holdTimer.stop();
+    m_pictureTimer.stop();
     setHasFrame(false);
     m_stage = Idle;
     m_followTimer.stop();
@@ -289,23 +333,41 @@ void MpvView::load() {
   }
   m_stage = Requested;
   m_holdTimer.start();
+  m_pictureTimer.stop();
   int paused = !m_playing;
   mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_FLAG, &paused);
   applySpeed(m_speed);
-  const QByteArray path = m_source.toUtf8();
-  const QByteArray options =
-      "start=" + QByteArray::number(m_start, 'f', 3) +
-      ",sid=" + m_subtitle.toUtf8() + ",video-aspect-override=" +
-      (m_aspect == "4:3"    ? "4:3"
-       : m_aspect == "16:9" ? "16:9"
-                            : "-1") +
-      ",panscan=" + (m_aspect == "fill" ? "1" : "0");
-  const char *command[] = {"loadfile", path.constData(),    "replace",
-                           "-1",       options.constData(), nullptr};
-  mpv_command_async(m_mpv, m_loadId, command);
+  // Every value travels on its own. In one option string, a crafted playlist
+  // could add mpv options that write files.
+  QByteArray path = QFile::encodeName(m_source), subtitle = m_subtitle.toUtf8(),
+             start = QByteArray::number(m_start, 'f', 3);
+  const auto text = [](const char *value) {
+    mpv_node node;
+    node.format = MPV_FORMAT_STRING;
+    node.u.string = const_cast<char *>(value);
+    return node;
+  };
+  const char *names[] = {"start", "sid", "video-aspect-override", "panscan"};
+  mpv_node values[] = {text(start), text(subtitle),
+                       text(m_aspect == "4:3"    ? "4:3"
+                            : m_aspect == "16:9" ? "16:9"
+                                                 : "-1"),
+                       text(m_aspect == "fill" ? "1" : "0")};
+  mpv_node_list options{4, values, const_cast<char **>(names)};
+  mpv_node arguments[] = {text("loadfile"), text(path), text("replace"), {}, {}};
+  arguments[3].format = MPV_FORMAT_INT64;
+  arguments[3].u.int64 = -1;
+  arguments[4].format = MPV_FORMAT_NODE_MAP;
+  arguments[4].u.list = &options;
+  mpv_node_list list{5, arguments, nullptr};
+  mpv_node command;
+  command.format = MPV_FORMAT_NODE_ARRAY;
+  command.u.list = &list;
+  mpv_command_node_async(m_mpv, m_loadId, &command);
   m_followTimer.start();
 }
 void MpvView::drainEvents() {
+  m_draining = false; // Anything newer asks for another visit.
   while (m_mpv) {
     const mpv_event *event = mpv_wait_event(m_mpv, 0);
     if (event->event_id == MPV_EVENT_NONE)
@@ -333,6 +395,7 @@ void MpvView::drainEvents() {
           ++m_epoch;
         }
         wakeRenderer();
+        m_pictureTimer.start();
       }
       m_seeking = false;
       if (m_pendingSeek >= 0) {

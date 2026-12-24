@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-beam-playlist">
+    <comment>Beam playlist</comment>
+    <comment xml:lang="da">Beam-afspilningsliste</comment>
+    <sub-class-of type="application/json"/>
+    <!-- Compiled Erlang modules share the suffix; where they are known too, the content decides. -->
+    <magic priority="60">
+      <match type="string" value="&quot;beam-playlist&quot;" offset="0:64"/>
+    </magic>
+    <glob pattern="*.beam"/>
+  </mime-type>
+</mime-info>

@@ -1,11 +1,17 @@
 [Desktop Entry]
 Type=Application
 Name=Beam
+GenericName=Screening Controller
+GenericName[da]=Filmfremviser
 Comment=Control a playlist and project video fullscreen to a chosen display
 Comment[da]=Styr en afspilningsliste og vis video i fuld skærm på en valgt skærm
 Exec=beam %F
 Icon=beam
 Terminal=false
-Categories=AudioVideo;Player;Video;
+StartupNotify=true
+SingleMainWindow=true
+Categories=AudioVideo;Video;Player;
+Keywords=projector;playlist;screening;presentation;display;chromecast;mpv;
+Keywords[da]=projektor;afspilningsliste;filmvisning;præsentation;skærm;chromecast;mpv;
 StartupWMClass=beam
-MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;
+MimeType=application/x-beam-playlist;audio/x-mpegurl;application/vnd.apple.mpegurl;video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;video/mp2t;video/ogg;video/x-m4v;video/x-ms-wmv;video/3gpp;

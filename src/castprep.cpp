@@ -1,4 +1,5 @@
 #include "castprep.h"
+#include "childprocess.h"
 #include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -13,6 +14,7 @@ static const char *kRenderNode = "/dev/dri/renderD128";
 
 CastPrep::CastPrep(QObject *parent) : QObject(parent) {
   m_ffmpeg.setProcessChannelMode(QProcess::SeparateChannels);
+  endWithBeam(m_ffmpeg);
   connect(&m_ffmpeg, &QProcess::readyReadStandardOutput, this, &CastPrep::read);
   connect(&m_ffmpeg, &QProcess::readyReadStandardError, this, [this] {
     m_errors = (m_errors + m_ffmpeg.readAllStandardError()).right(2000);
@@ -78,11 +80,13 @@ QString CastPrep::cacheDirectory() {
 }
 QString CastPrep::output(const QueueItem &item) const {
   const QFileInfo info(item.path);
-  const QByteArray key =
-      (info.absoluteFilePath() + '\n' + QString::number(info.size()) + '\n' +
-       QString::number(info.lastModified().toMSecsSinceEpoch()) + '\n' +
-       kRecipe)
-          .toUtf8();
+  return copyPath(info.absoluteFilePath(), info.size(),
+                  info.lastModified().toMSecsSinceEpoch());
+}
+QString CastPrep::copyPath(const QString &path, qint64 size, qint64 modified) {
+  const QByteArray key = (path + '\n' + QString::number(size) + '\n' +
+                          QString::number(modified) + '\n' + kRecipe)
+                             .toUtf8();
   return cacheDirectory() + "/" +
          QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex() +
          ".mp4";
@@ -116,6 +120,7 @@ void CastPrep::enqueue(const QueueItem &item) {
   job.hardware = !job.copyVideo && QFile::exists(kRenderNode) &&
                  qEnvironmentVariable("BEAM_CAST_ENCODER") != "software";
   m_jobs.enqueue(job);
+  emit itemChanged(job.id);
   emit updated();
   startNext();
   holdWhileBusy();
@@ -130,10 +135,12 @@ void CastPrep::cancel(const QString &id) {
     m_ffmpeg.kill(); // finish() removes the partial file and moves on.
   }
   holdWhileBusy();
+  emit itemChanged(id);
   emit updated();
 }
 void CastPrep::cancelAll() {
   m_jobs.clear();
+  m_failed.clear();
   if (!m_job.id.isEmpty())
     cancel(m_job.id);
   holdWhileBusy();
@@ -181,6 +188,7 @@ void CastPrep::startNext() {
     return;
   }
   m_ffmpeg.start("ffmpeg", arguments(m_job));
+  emit itemChanged(m_job.id);
   emit updated();
 }
 void CastPrep::read() {
@@ -204,7 +212,7 @@ void CastPrep::read() {
 void CastPrep::finish(int code) {
   if (m_job.id.isEmpty())
     return;
-  const QString part = partPath(m_job);
+  const QString id = m_job.id, part = partPath(m_job);
   if (code == 0 && !m_cancelling && QFileInfo(part).size() > 0 &&
       (QFile::remove(m_job.output) || !QFile::exists(m_job.output)) &&
       QFile::rename(part, m_job.output)) {
@@ -234,6 +242,7 @@ void CastPrep::finish(int code) {
     }
   }
   m_cancelling = false;
+  emit itemChanged(id);
   emit updated();
   startNext();
   holdWhileBusy();

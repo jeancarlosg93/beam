@@ -6,12 +6,15 @@ if [ "${1:-}" = "--setup-output" ]; then
   exec "$ROOT/bin/setup-output" "$@"
 fi
 if [ "${1:-}" = "--user" ]; then
-  "$ROOT/bin/build"
-  install -Dm755 "$ROOT/build/beam" "$HOME/.local/bin/beam"
-  install -Dm644 "$ROOT/pkgbuild/beam.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/beam.svg"
-  mkdir -p "$HOME/.local/share/applications"
-  sed "s|^Exec=.*|Exec=$HOME/.local/bin/beam %F|" "$ROOT/pkgbuild/beam.desktop" > "$HOME/.local/share/applications/beam.desktop"
-  command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" || true
+  PREFIX="$HOME/.local" "$ROOT/bin/build"
+  make -C "$ROOT/build" install
+  # A launcher does not always have ~/.local/bin on its path.
+  sed -i "s|^Exec=.*|Exec=$HOME/.local/bin/beam %F|" "$HOME/.local/share/applications/beam.desktop"
+  for refresh in "update-desktop-database $HOME/.local/share/applications" "update-mime-database $HOME/.local/share/mime"; do
+    if command -v "${refresh%% *}" >/dev/null; then
+      ${refresh%% *} "${refresh#* }" || true
+    fi
+  done
   exit 0
 fi
 cd "$ROOT/pkgbuild"

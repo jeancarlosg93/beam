@@ -5,7 +5,12 @@
 #include "translator.h"
 #include <QFile>
 #include <QElapsedTimer>
+#include <QAbstractItemModelTester>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
 #include <QImage>
+#include <QLocalServer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
@@ -18,7 +23,38 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <QScopeGuard>
+#include <csignal>
 #include <functional>
+// Stands in for the desktop's file picker.
+class FakePortal : public QObject {
+  Q_OBJECT
+  Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.FileChooser")
+public:
+  QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "portal");
+  QStringList asked;
+  QString request;
+  QVariantMap options;
+  void answer(const QStringList &files, uint response = 0) {
+    QStringList uris;
+    for (const auto &file : files)
+      uris << QUrl::fromLocalFile(file).toString(QUrl::FullyEncoded);
+    auto signal = QDBusMessage::createSignal(request, "org.freedesktop.portal.Request", "Response");
+    signal << response << QVariantMap{{"uris", uris}};
+    bus.send(signal);
+  }
+public slots:
+  QDBusObjectPath OpenFile(const QString &, const QString &, const QVariantMap &o, const QDBusMessage &m) { return take("open", o, m); }
+  QDBusObjectPath SaveFile(const QString &, const QString &, const QVariantMap &o, const QDBusMessage &m) { return take("save", o, m); }
+
+private:
+  QDBusObjectPath take(const QString &what, const QVariantMap &o, const QDBusMessage &message) {
+    asked << what;
+    options = o;
+    request = "/org/freedesktop/portal/desktop/request/" + message.service().mid(1).replace('.', '_') + "/" +
+              o["handle_token"].toString();
+    return QDBusObjectPath(request);
+  }
+};
 class BeamTests : public QObject {
   Q_OBJECT
   QTemporaryDir dir;
@@ -30,6 +66,37 @@ class BeamTests : public QObject {
       if (auto *found = findItem(item, name))
         return found;
     return nullptr;
+  }
+  // The controller's window on a backend, ready for clicks and keys.
+  struct Ui {
+    Theme theme;
+    Translator translator;
+    QQmlApplicationEngine engine;
+    QQuickWindow *window = nullptr;
+    Ui(Backend &b, const QString &dir) : theme(dir), translator(dir + "/nonexistent") {
+      qmlRegisterType<MpvView>("Beam", 1, 0, "MpvView");
+      engine.rootContext()->setContextProperty("backend", &b);
+      engine.rootContext()->setContextProperty("theme", &theme);
+      engine.rootContext()->setContextProperty("translator", &translator);
+      engine.load(QUrl("qrc:/Main.qml"));
+      window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+      if (!window)
+        return;
+      QTest::qWait(150);
+      window->requestActivate();
+      QTest::qWait(50);
+    }
+  };
+  static QPoint centre(QQuickItem *item) {
+    return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+  }
+  static QByteArray contents(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+  }
+  static bool write(const QString &path, const QByteArray &data) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
   }
   QJsonValue property(Backend &b, const QString &name) {
     b.m_socket.flush();
@@ -415,10 +482,8 @@ private slots:
       QVERIFY(local.m_prep.busy());
       QCOMPARE(updates.count(), 1);
     }
+    // The files are already known, so nothing but the restart itself resumes it.
     Backend reopened(state, true);
-    QTRY_VERIFY_WITH_TIMEOUT(status(reopened) != "unknown", 5000);
-    QVERIFY2(QStringList({"queued", "preparing", "ready"}).contains(status(reopened)),
-             qPrintable(status(reopened)));
     QTRY_COMPARE_WITH_TIMEOUT(status(reopened), QString("ready"), 20000);
   }
   void wirelessQmlControls() {
@@ -789,6 +854,7 @@ private slots:
     QVERIFY(!old.mediaId(0).isEmpty());
     QVERIFY(old.mediaId(0) != old.mediaId(1));
     old.setVolume(46);
+    old.flushSession();
     QFile migrated(legacy.fileName());
     QVERIFY(migrated.open(QIODevice::ReadOnly));
     QCOMPARE(
@@ -873,7 +939,10 @@ private slots:
     MpvView view(window.contentItem());
     view.setSize(QSizeF(640, 360));
     window.show();
-    const QString photo = dir.filePath("photo.jpeg");
+    QImage red(1200, 675, QImage::Format_RGB32);
+    red.fill(QColor("#c02040"));
+    const QString photo = dir.filePath("monitor.jpeg");
+    QVERIFY(red.save(photo));
     view.setSource(photo);
     QTRY_VERIFY_WITH_TIMEOUT(view.hasFrame(), 6000);
     QVERIFY(qAbs(view.image().pixelColor(320, 180).red() - 0xc0) < 12);
@@ -933,6 +1002,8 @@ private slots:
     connect(&b, &Backend::changed, &view, [&] {
       view.setPlaying(b.playing());
       view.setSpeed(b.speed());
+    });
+    connect(&b, &Backend::positionChanged, &view, [&] {
       view.setPosition(b.mediaActive() && b.duration() > 0 ? b.position() : -1);
     });
     b.play(0);
@@ -1010,7 +1081,7 @@ private slots:
     connect(&mpris, &Mpris::filesReceived, &b, &Backend::addFiles);
     const QStringList files{QUrl::fromLocalFile(castVideo).toString()};
     b.setPreviewEnabled(true);
-    QVERIFY(!control->Reopen(files)); // Its window is open.
+    QVERIFY(control->Reopen({})); // A second launch only raises the window.
     QCOMPARE(b.count(), 1);
     b.releaseOutput();
     QVERIFY(!player->canPlay() && !player->canNext());
@@ -1119,7 +1190,8 @@ private slots:
     // Holding a row at the bottom edge scrolls to the rest of the list.
     const QPoint edge(at(1).x(), queue->mapToScene(QPointF(0, queue->height() - 3)).toPoint().y());
     drag(at(1), edge);
-    QTRY_VERIFY_WITH_TIMEOUT(queue->property("dragTo").toInt() == 19, 6000);
+    QTRY_VERIFY_WITH_TIMEOUT(queue->property("dragTo").toInt() == 19 &&
+                                 queue->property("atYEnd").toBool(), 6000);
     QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, edge);
     expected.move(1, 19);
     QTRY_COMPARE(ids(), expected);
@@ -1177,6 +1249,457 @@ private slots:
     QVERIFY(!b.m_identifyTimer.isActive());
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
   }
+  void damagedSessionIsKept() {
+    const QString state = dir.filePath("damaged.json");
+    {
+      Backend b(state, true);
+      b.addFiles({QUrl::fromLocalFile(video)});
+    }
+    const QByteArray whole = contents(state);
+    QVERIFY(write(state, whole.first(whole.size() - 30))); // Power lost mid-write.
+    {
+      Backend b(state, true);
+      QCOMPARE(b.count(), 0);
+      QVERIFY(!b.error().isEmpty());
+      b.setVolume(33);
+    }
+    const auto kept = QDir(dir.path()).entryList({"damaged.json.damaged-*"});
+    QCOMPARE(kept.size(), 1);
+    QCOMPARE(contents(dir.filePath(kept[0])), whole.first(whole.size() - 30));
+    QCOMPARE(Backend(state, true).volume(), 33);
+  }
+  // Every change of the playlist must reach a view through the model's own
+  // signals; Qt's tester aborts on any that does not add up.
+  void playlistModel() {
+    Backend b(dir.filePath("model.json"), true);
+    QAbstractItemModelTester tester(&b.m_queue, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    QList<QUrl> urls(12, QUrl::fromLocalFile(video));
+    b.addFiles(urls);
+    const auto title = [&](int i) { return b.m_queue.data(b.m_queue.index(i), Qt::DisplayRole).toString(); };
+    QCOMPARE(b.m_queue.rowCount(), 12);
+    QCOMPARE(title(3), QFileInfo(video).completeBaseName());
+    const QString first = b.mediaId(0), last = b.mediaId(11);
+    b.move(0, 11);
+    b.move(10, 0);
+    QCOMPARE(b.mediaId(11), first);
+    QCOMPARE(b.mediaId(0), last);
+    b.remove(5);
+    b.cue(2);
+    b.relinkCue(QUrl::fromLocalFile(multi));
+    QCOMPARE(title(2), QFileInfo(multi).completeBaseName());
+    QTRY_VERIFY_WITH_TIMEOUT(b.m_queue.items[2].tracks.size() == 3, 5000);
+    b.shuffle();
+    QVERIFY(b.savePlaylist(dir.filePath("model.beam")));
+    while (b.count())
+      b.remove(0);
+    QVERIFY(b.loadPlaylist(dir.filePath("model.beam"), true));
+    QCOMPARE(b.m_queue.rowCount(), 11);
+  }
+  // What ffprobe said is remembered; a changed file is asked about again.
+  void mediaInfoIsRemembered() {
+    const QString state = dir.filePath("known.json"), file = dir.filePath("known.mkv");
+    QVERIFY(QFile::copy(multi, file));
+    {
+      Backend b(state, true);
+      b.addFiles({QUrl::fromLocalFile(file)});
+      QTRY_COMPARE_WITH_TIMEOUT(b.m_queue.items[0].tracks.size(), 3, 5000);
+    }
+    {
+      Backend b(state, true);
+      QCOMPARE(b.m_queue.items[0].tracks.size(), 3); // At once: nothing was probed.
+      QVERIFY(b.m_queue.items[0].duration > 5);
+    }
+    QVERIFY(QFile::remove(file) && QFile::copy(video, file));
+    Backend b(state, true);
+    QTRY_COMPARE_WITH_TIMEOUT(b.m_queue.items[0].tracks.size(), 0, 5000);
+  }
+  void playlistFilesFromElsewhere() {
+    QVERIFY(QDir(dir.path()).mkpath("m3u"));
+    const QString colon = dir.filePath("m3u/Movie: part one.mkv"),
+                  odd = dir.filePath("m3u/a#1 50%.mkv"), list = dir.filePath("m3u/list.m3u8");
+    QVERIFY(QFile::copy(multi, colon) && QFile::copy(multi, odd));
+    Backend b(dir.filePath("elsewhere.json"), true);
+    QVERIFY(write(list, "#EXTM3U\r\nMovie: part one.mkv\r\n" +
+                            QUrl::fromLocalFile(odd).toEncoded() + "\n"));
+    QVERIFY(b.loadPlaylist(list, true));
+    QCOMPARE(b.count(), 2);
+    QCOMPARE(b.m_queue.items[0].path, colon);
+    QCOMPARE(b.m_queue.items[1].path, odd);
+    // A list without anything to play must not replace the one on screen.
+    for (const auto &text : {"https://example.com/a.mp4\n", "#EXTM3U\n\n", ""}) {
+      QVERIFY(write(list, text));
+      QVERIFY(!b.loadPlaylist(list, true));
+      QCOMPARE(b.count(), 2);
+    }
+    // A shared playlist may not smuggle options into a player: this one used to
+    // make the private preview overwrite any file it named.
+    const QString victim = dir.filePath("victim.txt"), evil = dir.filePath("evil.beam");
+    QVERIFY(write(victim, "precious"));
+    QVERIFY(write(evil, QJsonDocument(QJsonObject{
+                            {"format", "beam-playlist"},
+                            {"version", 2},
+                            {"items", QJsonArray{QJsonObject{
+                                          {"path", multi},
+                                          {"start", -5},
+                                          {"volume", 900},
+                                          {"aspect", "4:3,log-file=" + victim},
+                                          {"audio", "1,log-file=" + victim},
+                                          {"subtitle", "no,log-file=" + victim}}}}})
+                            .toJson()));
+    QVERIFY(b.loadPlaylist(evil, true));
+    const auto &item = b.m_queue.items[0];
+    QCOMPARE(item.subtitle, QString("no"));
+    QCOMPARE(item.audio, QString("auto"));
+    QCOMPARE(item.aspect, QString("preserve"));
+    QCOMPARE(item.volume, 100);
+    QCOMPARE(item.start, 0.);
+    // Not even if one gets past the checks.
+    MpvView view;
+    view.setSize(QSizeF(320, 180));
+    view.setSubtitle("no,log-file=" + victim);
+    view.setSource(multi);
+    QTRY_VERIFY_WITH_TIMEOUT(view.hasFrame() || view.failed(), 6000);
+    QCOMPARE(contents(victim), QByteArray("precious"));
+    // Dropped or opened from the file manager, a playlist replaces the list; it
+    // does not become a row in it. Unsaved work is asked about first.
+    QVERIFY(b.savePlaylist(dir.filePath("dropped.beam")));
+    b.addFiles({QUrl::fromLocalFile("/nonexistent.mp4")});
+    QVERIFY(!b.dirty()); // Nothing was added.
+    b.addFiles({QUrl::fromLocalFile(video)});
+    QVERIFY(b.dirty() && b.count() == 2);
+    QSignalSpy asked(&b, &Backend::discardNeeded);
+    b.addFiles({QUrl::fromLocalFile(dir.filePath("dropped.beam"))});
+    QCOMPARE(asked.count(), 1);
+    QCOMPARE(b.count(), 2);
+    b.openWaiting();
+    QCOMPARE(b.count(), 1);
+    QVERIFY(!b.dirty());
+    // Saving over one of the videos would destroy it.
+    const auto size = QFileInfo(multi).size();
+    QVERIFY(!b.savePlaylist(multi));
+    QCOMPARE(QFileInfo(multi).size(), size);
+  }
+  void filePicker() {
+    Backend b(dir.filePath("picker.json"), true);
+    FakePortal portal;
+    QVERIFY(portal.bus.registerObject("/org/freedesktop/portal/desktop", &portal, QDBusConnection::ExportAllSlots));
+    QVERIFY(portal.bus.registerService("org.freedesktop.portal.Desktop"));
+    b.chooseFiles();
+    b.chooseFiles(); // A double click opens one picker.
+    QTRY_COMPARE(portal.asked.size(), 1);
+    QVERIFY(portal.options["multiple"].toBool());
+    portal.answer({video, multi});
+    QTRY_COMPARE(b.count(), 2);
+    QCOMPARE(b.m_queue.items[1].path, multi); // Spaces and accents survive.
+    b.choosePlaylist("save");
+    QTRY_COMPARE(portal.asked, QStringList({"open", "save"}));
+    portal.answer({}, 1); // Cancelled.
+    QTest::qWait(50);
+    QVERIFY(b.dirty());
+    b.choosePlaylist("save");
+    QTRY_COMPARE(portal.asked.size(), 3);
+    portal.answer({dir.filePath("Festival 2.5")});
+    QTRY_VERIFY(!b.dirty());
+    QVERIFY(QFile::exists(dir.filePath("Festival 2.5.beam")) && !QFile::exists(dir.filePath("Festival 2.5")));
+    // A picker that never answers does not disable the buttons for good, and
+    // its late answer is ignored.
+    b.choosePlaylist("open");
+    QTRY_COMPARE(portal.asked.size(), 4);
+    const QString lost = portal.request;
+    QTest::qWait(1050);
+    b.choosePlaylist("image");
+    QTRY_COMPARE(portal.asked.size(), 5);
+    const QString live = std::exchange(portal.request, lost);
+    portal.answer({"/nonexistent.beam"});
+    QTest::qWait(100);
+    QVERIFY(b.error().isEmpty());
+    portal.request = live;
+    const QString still = dir.filePath("standby #1.png");
+    QImage image(16, 9, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    QVERIFY(image.save(still));
+    portal.answer({still});
+    QTRY_COMPARE(b.placeholder(), still);
+  }
+  // An operator acts while old news is still on the wire: the end of the last
+  // video must not stop the one just started, nor may quick seeks be lost.
+  void lateNewsAndQuickHands() {
+    const QString brief = dir.filePath("brief.mkv");
+    QProcess ff;
+    ff.start("ffmpeg", {"-v", "error", "-i", multi, "-map", "0:v", "-t", "1", "-c", "copy", "-y", brief});
+    QVERIFY(ff.waitForFinished(15000) && ff.exitCode() == 0);
+    Backend b(dir.filePath("late.json"), true);
+    b.addFiles({QUrl::fromLocalFile(brief), QUrl::fromLocalFile(multi)});
+    b.project();
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready(), 6000);
+    int tried = 0;
+    for (int i = 0; i < 8; ++i) {
+      b.play(0);
+      QTRY_VERIFY_WITH_TIMEOUT(b.duration() > .5 && b.duration() < 2, 3000);
+      b.seek(.95);
+      b.m_socket.flush();
+      QThread::msleep(60 + i * 15); // Busy interface; the end is waiting to be read.
+      if (!b.mediaActive())
+        continue;
+      ++tried;
+      b.play(1);
+      QTest::qWait(200);
+      QVERIFY(b.mediaActive() && b.current() == 1);
+    }
+    QVERIFY(tried > 4);
+    b.play(1, true);
+    QTRY_VERIFY_WITH_TIMEOUT(b.duration() > 5, 3000);
+    for (int i = 0; i < 4; ++i)
+      b.seekBy(1);
+    QTRY_VERIFY_WITH_TIMEOUT(qAbs(property(b, "time-pos").toDouble() - 4) < .2, 2000);
+    QVERIFY(qAbs(b.position() - 4) < .2);
+  }
+  void playFailureIsNotLeftArmed() {
+    Backend b(dir.filePath("armed.json"), false);
+    b.addFiles({QUrl::fromLocalFile(video)});
+    b.updateScreens({"DEMO-1"}, {"Demo one"});
+    b.m_screen = "GONE";
+    b.play(0);
+    QVERIFY(!b.projecting() && !b.error().isEmpty());
+    QVERIFY(b.m_pendingId.isEmpty()); // Or the next Start projection would play it.
+  }
+  void autoNextSkipsWhatCannotPlay() {
+    const QString broken = dir.filePath("broken.mp4");
+    QVERIFY(write(broken, QByteArray(4096, 'x')));
+    Backend b(dir.filePath("skip.json"), true);
+    b.addFiles({QUrl::fromLocalFile(broken), QUrl::fromLocalFile(broken), QUrl::fromLocalFile(multi)});
+    b.setContinuous(true);
+    b.setRepeat(true);
+    b.play(2);
+    QTRY_VERIFY_WITH_TIMEOUT(b.m_loaded && b.duration() > 5, 6000);
+    b.seek(b.duration() - .1);
+    // Round past both broken files and back to the only one that plays.
+    QTRY_VERIFY_WITH_TIMEOUT(b.current() == 2 && b.duration() > 5 && b.position() < 3 && !b.error().isEmpty(), 8000);
+    QVERIFY(b.mediaActive());
+    // Nothing playable at all ends in standby, not in an endless loop.
+    QVERIFY(write(dir.filePath("gone.mkv"), contents(multi)));
+    b.stop();
+    b.cue(2);
+    b.relinkCue(QUrl::fromLocalFile(dir.filePath("gone.mkv")));
+    b.play(2);
+    QTRY_VERIFY_WITH_TIMEOUT(b.m_loaded && b.duration() > 5, 6000);
+    QVERIFY(QFile::remove(dir.filePath("gone.mkv")));
+    b.seek(b.duration() - .1);
+    QTRY_VERIFY_WITH_TIMEOUT(!b.mediaActive() && b.projecting(), 8000);
+    QTest::qWait(300);
+    QVERIFY(!b.mediaActive());
+    // One the operator picks by hand is reported and not quietly replaced.
+    b.dismissError();
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(!b.mediaActive() && !b.error().isEmpty(), 6000);
+    QCOMPARE(b.current(), 0);
+    // Next and Previous get past a file that is gone.
+    b.addFiles({QUrl::fromLocalFile(video)});
+    b.play(1);
+    b.next();
+    QCOMPARE(b.current(), 3);
+    b.previous();
+    QCOMPARE(b.current(), 1);
+  }
+  void crashedOutputReopens() {
+    Backend b(dir.filePath("crash.json"), true);
+    b.addFiles({QUrl::fromLocalFile(multi)});
+    b.project();
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready(), 6000);
+    // A player that dies while starting would only die again.
+    b.m_process.kill();
+    QTRY_VERIFY_WITH_TIMEOUT(!b.projecting(), 3000);
+    QVERIFY(!b.error().isEmpty());
+    b.dismissError();
+    b.project();
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready(), 6000);
+    QTest::qWait(5100);
+    b.play(0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(b.duration() > 5, 6000);
+    b.seek(3);
+    b.setBlackout(true);
+    QTRY_VERIFY_WITH_TIMEOUT(qAbs(property(b, "time-pos").toDouble() - 3) < .2, 2000);
+    const auto pid = b.m_process.processId();
+    b.m_process.kill();
+    QTRY_VERIFY_WITH_TIMEOUT(b.m_process.processId() != pid && b.ready() && b.duration() > 5, 6000);
+    QVERIFY(b.mediaActive() && !b.playing() && b.blackout() && !b.error().isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(qAbs(property(b, "time-pos").toDouble() - 3) < .3, 3000);
+    QCOMPARE(property(b, "pause").toBool(), true);
+    // Playing without sound is not left for the audience to notice.
+    b.dismissError();
+    b.playerSaid("[ffmpeg/video] h264: some harmless complaint\n");
+    QVERIFY(b.error().isEmpty());
+    b.playerSaid("[ao] Failed to initialize audio driver 'x'\nCould not open/initialize ");
+    b.playerSaid("audio device -> no sound.\n");
+    QVERIFY(!b.error().isEmpty());
+    // Ending on purpose stays ended.
+    b.endProjection();
+    QTest::qWait(300);
+    QVERIFY(!b.projecting());
+  }
+  void frozenOutputIsReported() {
+    Backend b(dir.filePath("frozen.json"), true);
+    b.project();
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready(), 6000);
+    b.m_healthTimer.setInterval(50);
+    QTest::qWait(500);
+    QVERIFY(b.error().isEmpty());
+    ::kill(b.m_process.processId(), SIGSTOP);
+    QTRY_VERIFY_WITH_TIMEOUT(!b.error().isEmpty(), 3000);
+    ::kill(b.m_process.processId(), SIGCONT);
+    QTRY_VERIFY_WITH_TIMEOUT(!b.m_unresponsive, 3000);
+    ::kill(b.m_process.processId(), SIGSTOP);
+    QElapsedTimer timer;
+    timer.start();
+    b.endProjection(); // Even a stuck player leaves the audience display.
+    QVERIFY(!b.projecting());
+    QVERIFY(timer.elapsed() < 3000);
+  }
+  void disconnectingDoesNotBlock() {
+    const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
+    const auto restore = qScopeGuard([original] {
+      if (original.isNull()) qunsetenv("BEAM_CAST_PYTHON");
+      else qputenv("BEAM_CAST_PYTHON", original);
+    });
+    qputenv("BEAM_CAST_PYTHON", QFINDTESTDATA("fake_cast.py").toUtf8());
+    CastOutput output;
+    QSignalSpy errors(&output, &OutputDriver::failed);
+    output.open("slow-goodbye");
+    QTRY_VERIFY_WITH_TIMEOUT(output.ready(), 3000);
+    QElapsedTimer timer;
+    timer.start();
+    output.close();
+    QVERIFY(timer.elapsed() < 100);
+    QVERIFY(!output.active());
+    // The next connection waits until the old one has let go of the port.
+    output.open("test-receiver");
+    QVERIFY(output.active());
+    QTRY_VERIFY_WITH_TIMEOUT(output.ready(), 4000);
+    QVERIFY(timer.elapsed() > 600);
+    QVERIFY(errors.isEmpty());
+  }
+  void controlsDuringPlayback() {
+    Backend b(dir.filePath("controls.json"), true);
+    const QString special = dir.filePath("50% off #1.png");
+    QImage green(64, 36, QImage::Format_RGB32);
+    green.fill(Qt::green);
+    QVERIFY(green.save(special));
+    b.setPlaceholder(QUrl::fromLocalFile(special));
+    b.addFiles({QUrl::fromLocalFile(multi), QUrl::fromLocalFile(video)});
+    QTRY_VERIFY_WITH_TIMEOUT(b.m_queue.items[1].duration > 0, 5000);
+    b.setSpeed(.25);
+    Ui ui(b, dir.path());
+    auto *w = ui.window;
+    QVERIFY(w);
+    auto *root = w->contentItem();
+    b.project();
+    auto *output = findItem(root, "output");
+    QVERIFY(output);
+    QTRY_VERIFY_WITH_TIMEOUT(output->property("hasPicture").toBool(), 6000);
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(b.duration() > 5, 6000);
+    // Escape closes what is open; only then does it stop the show.
+    auto *settings = w->findChild<QObject *>("settings");
+    QVERIFY(settings);
+    QMetaObject::invokeMethod(settings, "open");
+    QTRY_VERIFY(settings->property("opened").toBool());
+    QTest::keyClick(w, Qt::Key_Escape);
+    QTRY_VERIFY(!settings->property("visible").toBool());
+    QVERIFY(b.mediaActive());
+    auto *speed = findItem(root, "speed");
+    QVERIFY(speed);
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, centre(speed));
+    auto *menu = speed->property("popup").value<QObject *>();
+    QTRY_VERIFY(menu->property("visible").toBool());
+    QTest::keyClick(w, Qt::Key_Escape); // Even while it is still opening.
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    QVERIFY(b.mediaActive());
+    // Typing a start time leaves the show's own keys alone.
+    auto *start = findItem(root, "cueStart");
+    QVERIFY(start);
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, centre(start));
+    QVERIFY(start->hasActiveFocus());
+    QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+    for (const char key : QByteArray("1.5"))
+      QTest::keyClick(w, key);
+    QTest::keyClick(w, Qt::Key_B);
+    QVERIFY(b.blackout());
+    QTest::keyClick(w, Qt::Key_B);
+    QVERIFY(!b.blackout());
+    QCOMPARE(start->property("text").toString(), QString("1.5"));
+    QTest::keyClick(w, Qt::Key_Return);
+    QCOMPARE(b.cueItem()["start"].toDouble(), 1.5);
+    QVERIFY(!start->hasActiveFocus());
+    // Escape abandons what was typed; it does not stop the video.
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, centre(start));
+    QTest::keyClick(w, '9');
+    QTest::keyClick(w, Qt::Key_Escape);
+    QVERIFY(!start->hasActiveFocus() && b.mediaActive());
+    QCOMPARE(b.cueItem()["start"].toDouble(), 1.5);
+    QCOMPARE(start->property("text").toString(), QString("1.5"));
+    // News about a file between press and release does not swallow the click.
+    const QPoint row = centre(findItem(root, "cueRow1"));
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, row);
+    b.m_queue.items[0].title = "News";
+    b.m_queue.touch(0);
+    emit b.m_queue.itemChanged(b.mediaId(0));
+    QTest::qWait(60);
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, row);
+    QTRY_COMPARE(b.cueIndex(), 1);
+    // While held, the timeline follows the hand and not the clock.
+    auto *timeline = findItem(root, "timeline");
+    QVERIFY(timeline && timeline->isEnabled());
+    const QPoint middle = centre(timeline);
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, middle - QPoint(40, 0));
+    for (int x = 32; x >= 0; x -= 8)
+      QTest::mouseMove(w, middle - QPoint(x, 0), 10);
+    const double held = timeline->property("value").toDouble();
+    QVERIFY(held > 2);
+    QTest::qWait(300);
+    QCOMPARE(timeline->property("value").toDouble(), held);
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, middle);
+    QTRY_VERIFY_WITH_TIMEOUT(b.position() > held - .2, 2000);
+    // If the next video starts meanwhile, letting go leaves that one alone.
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, middle + QPoint(40, 0));
+    b.play(0);
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, middle + QPoint(40, 0));
+    QTRY_VERIFY_WITH_TIMEOUT(b.duration() > 5, 3000);
+    QTest::qWait(200);
+    QVERIFY2(b.position() < 2.5, qPrintable(QString::number(b.position())));
+  }
+  // Hyprland announces a reloaded config; nothing is asked on a timer.
+  void hyprlandOptionsFollowItsEvents() {
+    const QString socket = dir.filePath("events.sock"), answers = dir.filePath("answers"),
+                  hyprctl = dir.filePath("hyprctl"), asked = dir.filePath("asked");
+    QLocalServer server;
+    QVERIFY(server.listen(socket));
+    QVERIFY(write(answers, "{\"option\":\"decoration:rounding\",\"int\":0}\n\n{\"option\":\"animations:enabled\",\"bool\":true}\n"));
+    QVERIFY(write(hyprctl, "#!/bin/sh\necho x >> '" + asked.toUtf8() + "'\ncat '" + answers.toUtf8() + "'\n"));
+    QVERIFY(QFile::setPermissions(hyprctl, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    // Themes are watched from the folder above; keep unrelated files out of both.
+    QVERIFY(QDir(dir.path()).mkpath("quiet/current"));
+    Theme theme(dir.filePath("quiet/current"), nullptr, hyprctl, socket);
+    QTRY_VERIFY(server.hasPendingConnections());
+    auto *hyprland = server.nextPendingConnection();
+    qsizetype before = -1;
+    while (before != contents(asked).size()) { // Starting up asks once or twice.
+      before = contents(asked).size();
+      QTest::qWait(400);
+    }
+    QCOMPARE(theme.radius(), 0);
+    QVERIFY(write(answers, "{\"option\":\"decoration:rounding\",\"int\":8}\n\n{\"option\":\"animations:enabled\",\"bool\":false}\n"));
+    hyprland->write("workspace>>2\nactivewindow>>foot,shell\n");
+    hyprland->flush();
+    QTest::qWait(300);
+    QCOMPARE(contents(asked).size(), before);
+    hyprland->write("configrelo");
+    hyprland->flush();
+    QTest::qWait(30);
+    hyprland->write("aded>>\n");
+    hyprland->flush();
+    QTRY_COMPARE(theme.radius(), 8);
+    QVERIFY(!theme.animations());
+  }
   void themeAndLanguage() {
     Theme t(dir.path());
     QCOMPARE(t.accent(), QString("#FFD60A"));
@@ -1233,9 +1756,6 @@ private slots:
     QTest::qWait(100);
     w->requestActivate();
     QTest::qWait(100);
-    if (qEnvironmentVariableIsSet("BEAM_LIVE_TEST"))
-      w->grabWindow().save(
-          "/home/jeanc/Work/beam/.impeccable/review/live-test-desktop.png");
     QTest::keyClick(w, Qt::Key_Space);
     QTRY_VERIFY_WITH_TIMEOUT(b.ready(), 6000);
     QTRY_VERIFY(b.mediaActive());
@@ -1245,9 +1765,6 @@ private slots:
     w->resize(620, 540);
     QTest::qWait(100);
     QVERIFY(!w->grabWindow().isNull());
-    if (qEnvironmentVariableIsSet("BEAM_LIVE_TEST"))
-      w->grabWindow().save(
-          "/home/jeanc/Work/beam/.impeccable/review/live-test-compact.png");
     b.endProjection();
     auto *cueRow = findItem(w->contentItem(), "cueRow1");
     QVERIFY(cueRow);
@@ -1300,6 +1817,7 @@ private slots:
     QVERIFY(b.dirty());
     QVERIFY(w->close());
     QTRY_VERIFY(!w->isVisible());
+    b.flushSession();
     Backend reopened(b.m_stateFile, true);
     QCOMPARE(reopened.playlist().size(), b.playlist().size());
     QVERIFY(reopened.dirty());

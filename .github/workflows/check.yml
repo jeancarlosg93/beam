@@ -7,11 +7,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Dependencies
-        run: pacman -Syu --noconfirm qt6-base qt6-declarative qt6-wayland qt6-svg mpv ffmpeg dbus glib2 python
+        run: pacman -Syu --noconfirm qt6-base qt6-declarative qt6-wayland qt6-svg mpv ffmpeg dbus glib2 python appstream desktop-file-utils
       - name: Build
         run: ./bin/build
       - name: Behavioral and interaction tests
         run: ./bin/test
+      - name: Desktop metadata
+        run: |
+          appstreamcli validate --no-net pkgbuild/io.github.jeancarlosg93.beam.metainfo.xml
+          desktop-file-validate pkgbuild/beam.desktop
       - name: Versioned Arch package
         run: |
           useradd -m builder

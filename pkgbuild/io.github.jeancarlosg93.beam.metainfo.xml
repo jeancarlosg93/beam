@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jeancarlosg93.beam</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Beam</name>
+  <summary>Project a playlist fullscreen while you control it from your desk</summary>
+  <summary xml:lang="da">Vis en afspilningsliste i fuld skærm, og styr den fra dit skrivebord</summary>
+  <description>
+    <p>
+      Beam runs a screening from one window. The audience sees only the video, on the display you choose, while you
+      prepare the next one in private.
+    </p>
+    <p xml:lang="da">
+      Beam styrer en filmvisning fra ét vindue. Publikum ser kun videoen på den skærm, du vælger, mens du forbereder den
+      næste for dig selv.
+    </p>
+    <ul>
+      <li>Cue the next video, its start, tracks and volume without touching what is on air</li>
+      <li xml:lang="da">Gør den næste video, dens start, spor og lydstyrke klar uden at røre det, der vises</li>
+      <li>Watch both the cue and the output in real time</li>
+      <li xml:lang="da">Se både den klargjorte video og udgangen i realtid</li>
+      <li>Black out the picture at once, with or without sound</li>
+      <li xml:lang="da">Sortlæg billedet med det samme, med eller uden lyd</li>
+      <li>Play to a connected display or a Chromecast</li>
+      <li xml:lang="da">Vis på en tilsluttet skærm eller en Chromecast</li>
+      <li>Save playlists, or exchange them as M3U</li>
+      <li xml:lang="da">Gem afspilningslister, eller udveksl dem som M3U</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">beam.desktop</launchable>
+  <provides>
+    <binary>beam</binary>
+    <mediatype>application/x-beam-playlist</mediatype>
+  </provides>
+  <developer id="io.github.jeancarlosg93">
+    <name>Jean C.</name>
+  </developer>
+  <url type="homepage">https://github.com/jeancarlosg93/beam</url>
+  <url type="bugtracker">https://github.com/jeancarlosg93/beam/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>One video on air while the next is prepared</caption>
+      <image>https://raw.githubusercontent.com/jeancarlosg93/beam/master/docs/screenshots/dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The same screening in a light theme</caption>
+      <image>https://raw.githubusercontent.com/jeancarlosg93/beam/master/docs/screenshots/light.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.3.0" date="2026-12-24">
+      <description>
+        <p>
+          A release about reliability and speed: large playlists respond at once, a crashed output opens again where it
+          was, and nothing keeps playing after Beam has closed.
+        </p>
+      </description>
+      <url>https://github.com/jeancarlosg93/beam/blob/master/docs/release-0.3.0.md</url>
+    </release>
+    <release version="0.2.0" date="2026-10-28"/>
+  </releases>
+</component>

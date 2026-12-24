@@ -1,8 +1,12 @@
 #include "castoutput.h"
+#include "childprocess.h"
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QStandardPaths>
+#include <utility>
+// Long enough for the helper to stop the video on a slow receiver.
+static constexpr int kGoodbye = 3000;
 CastOutput::CastOutput(QObject *parent) : OutputDriver(parent) {
   m_deadline.setSingleShot(true);
   m_deadline.setInterval(25000);
@@ -11,90 +15,129 @@ CastOutput::CastOutput(QObject *parent) : OutputDriver(parent) {
     emit failed(
         tr("Chromecast did not respond. Check the network and try again."));
   });
-  connect(&m_process, &QProcess::readyReadStandardOutput, this,
-          &CastOutput::read);
-  // Library diagnostics never share the JSON protocol stream.
-  connect(&m_process, &QProcess::readyReadStandardError, this,
-          [this] { m_process.readAllStandardError(); });
-  connect(&m_process, &QProcess::errorOccurred, this,
-          [this](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) {
+}
+CastOutput::~CastOutput() {
+  close();
+  // Quitting: the receiver must still be told to stop.
+  for (auto *process : std::as_const(m_leaving)) {
+    disconnect(process, nullptr, this, nullptr);
+    if (process->state() != QProcess::NotRunning &&
+        !process->waitForFinished(kGoodbye))
+      process->kill();
+  }
+}
+void CastOutput::start(const QJsonObject &request) {
+  m_first = request;
+  m_deadline.start();
+  if (m_process || m_leaving.isEmpty())
+    launch();
+}
+void CastOutput::launch() {
+  if (m_first.isEmpty())
+    return;
+  if (!m_process) {
+    const QString script = m_dir.filePath("chromecast.py");
+    if (!QFile::exists(script) && !QFile::copy(":/chromecast.py", script)) {
+      close();
+      emit failed(tr("Cannot prepare Chromecast support."));
+      return;
+    }
+    QString python = qEnvironmentVariable("BEAM_CAST_PYTHON");
+    if (python.isEmpty()) {
+      python = QDir::homePath() + "/.local/share/beam/cast-env/bin/python";
+      if (!QFile::exists(python))
+        python = "python3";
+    }
+    m_buffer.clear();
+    m_hadError = false;
+    auto *process = m_process = new QProcess(this);
+    endWithBeam(*process);
+    // Library diagnostics never share the JSON protocol stream.
+    process->setStandardErrorFile(QProcess::nullDevice());
+    connect(process, &QProcess::readyReadStandardOutput, this,
+            &CastOutput::read);
+    connect(process, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError error) {
+              if (error != QProcess::FailedToStart)
+                return;
+              std::exchange(m_process, nullptr)->deleteLater();
               close();
               emit failed(
-                  tr("Cannot start Chromecast support. Run "
-                     "bin/setup-chromecast from the Beam source folder."));
-            }
-          });
-  connect(&m_process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
-          this, [this](int code, QProcess::ExitStatus) {
-            m_deadline.stop();
-            m_ready = m_active = m_discovering = false;
-            m_buffer.clear();
-            emit stateChanged();
-            if (code && !m_closing && !m_hadError)
-              emit failed(tr("Chromecast support stopped. Run "
-                             "bin/setup-chromecast and retry."));
-          });
+                  tr("Cannot start Chromecast support. Install Python 3 and "
+                     "PyChromecast (python-pychromecast)."));
+            });
+    connect(process,
+            qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+            &CastOutput::stopped);
+    process->start(python, {"-u", script});
+    if (!m_process)
+      return; // Failed at once.
+  }
+  send(std::exchange(m_first, QJsonObject()));
 }
-CastOutput::~CastOutput() { close(); }
-bool CastOutput::start() {
-  if (m_process.state() != QProcess::NotRunning)
-    return true;
-  const QString script = m_dir.filePath("chromecast.py");
-  if (!QFile::exists(script) && !QFile::copy(":/chromecast.py", script)) {
-    emit failed(tr("Cannot prepare Chromecast support."));
-    return false;
-  }
-  QString python = qEnvironmentVariable("BEAM_CAST_PYTHON");
-  if (python.isEmpty()) {
-    python = QDir::homePath() + "/.local/share/beam/cast-env/bin/python";
-    if (!QFile::exists(python))
-      python = "python3";
-  }
-  m_buffer.clear();
-  m_hadError = false;
-  m_process.start(python, {"-u", script});
-  return true;
+void CastOutput::stopped(int code) {
+  read();
+  if (!m_process)
+    return;
+  std::exchange(m_process, nullptr)->deleteLater();
+  m_deadline.stop();
+  m_ready = m_active = m_discovering = false;
+  emit stateChanged();
+  if (code && !m_hadError)
+    emit failed(tr("Chromecast support stopped. Check that PyChromecast "
+                   "(python-pychromecast) is installed and try again."));
 }
 void CastOutput::send(const QJsonObject &request) {
-  if (m_process.state() != QProcess::NotRunning)
-    m_process.write(QJsonDocument(request).toJson(QJsonDocument::Compact) +
-                    '\n');
+  if (m_process)
+    m_process->write(QJsonDocument(request).toJson(QJsonDocument::Compact) +
+                     '\n');
 }
 void CastOutput::discover() {
-  if (m_active || m_discovering || !start())
+  if (m_active || m_discovering)
     return;
   m_discovering = true;
-  m_deadline.start();
-  send({{"op", "discover"}});
+  start({{"op", "discover"}});
   emit stateChanged();
 }
 void CastOutput::open(const QString &id) {
-  if (id.isEmpty() || m_active || m_discovering || !start())
+  if (id.isEmpty() || m_active || m_discovering)
     return;
   m_active = true;
-  m_deadline.start();
-  send({{"op", "connect"}, {"id", id}});
+  start({{"op", "connect"}, {"id", id}});
   emit stateChanged();
 }
 void CastOutput::close() {
-  m_closing = true;
   m_deadline.stop();
-  if (m_process.state() != QProcess::NotRunning) {
-    send({{"op", "disconnect"}});
-    m_process.closeWriteChannel();
-    if (!m_process.waitForFinished(2500)) {
-      m_process.kill();
-      m_process.waitForFinished(1000);
+  m_first = {};
+  if (m_process) {
+    auto *process = std::exchange(m_process, nullptr);
+    disconnect(process, nullptr, this, nullptr);
+    if (process->state() == QProcess::NotRunning) {
+      process->deleteLater();
+    } else {
+      m_leaving << process;
+      connect(process,
+              qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+              [this, process] {
+                m_leaving.removeOne(process);
+                process->deleteLater();
+                if (m_leaving.isEmpty())
+                  launch(); // Asked for meanwhile.
+              });
+      process->write("{\"op\":\"disconnect\"}\n");
+      process->closeWriteChannel();
+      QTimer::singleShot(kGoodbye, process, &QProcess::kill);
     }
   }
   m_ready = m_active = m_discovering = false;
   emit stateChanged();
-  m_closing = false;
 }
 void CastOutput::read() {
-  m_buffer += m_process.readAllStandardOutput();
-  while (m_buffer.contains('\n')) {
+  if (!m_process)
+    return;
+  m_buffer += m_process->readAllStandardOutput();
+  // A listener may close the output, and with it this buffer.
+  while (m_process && m_buffer.contains('\n')) {
     const int end = m_buffer.indexOf('\n');
     const auto o = QJsonDocument::fromJson(m_buffer.left(end)).object();
     m_buffer.remove(0, end + 1);
@@ -113,7 +156,8 @@ void CastOutput::read() {
       m_discovering = false;
       emit failed(o["message"].toString());
     } else if (event == "disconnected") {
-      m_ready = m_active = false;
+      close(); // This helper is done; a new connection gets a new one.
+      return;
     } else if (event == "status")
       emit status(o);
     emit stateChanged();
