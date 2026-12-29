@@ -102,7 +102,9 @@ public:
   QString outputMode() const { return m_outputMode; }
   bool localOutput() const { return m_outputMode == "local"; }
   QVariantList receivers() const { return m_receivers; }
-  QString receiver() const { return m_receiver; }
+  QString receiver() const {
+    return m_outputMode == "dlna" ? m_dlnaReceiver : m_receiver;
+  }
   bool discovering() const { return m_cast.discovering(); }
   void setOutputMode(const QString &mode);
   void setReceiver(const QString &id);
@@ -257,7 +259,11 @@ private:
   CastPrep m_prep;
   QStringList m_resumePrep, m_savedPrep;
   bool m_prepBatch = false, m_released = false, m_previewOnReclaim = false;
-  QString m_outputMode = "local", m_receiver, m_remoteState, m_remoteId;
+  // The receivers last chosen: a Chromecast's id, and a DLNA TV's.
+  QString m_outputMode = "local", m_receiver, m_dlnaReceiver;
+  QString m_remoteState, m_remoteId;
+  // Beam's volume while m_volume is that of the TV; -1 when it is Beam's.
+  int m_ownVolume = -1;
   int m_remoteSequence = 0;
   // An unprepared item plays once its stream has a head start. Until then what
   // the audience sees stays as it is.

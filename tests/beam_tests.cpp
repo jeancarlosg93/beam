@@ -575,6 +575,95 @@ private slots:
     for (const auto &s : remote)
       QVERIFY(s[0].value<QJsonObject>()["id"].toString() != "volume-sent");
   }
+  void dlnaIsAProtocolOfItsOwn() {
+    StreamFixture f(dir);
+    QVERIFY(f.make("Fourth.mkv"));
+    const QString state = dir.filePath("dlna-session.json");
+    const auto sentVolumes = [](const QSignalSpy &spy) {
+      QList<int> sent;
+      for (const auto &s : spy)
+        if (const auto o = s[0].value<QJsonObject>(); o["id"] == "volume-sent")
+          sent << o["volume"].toInt();
+      return sent;
+    };
+    {
+      Backend b(state, true);
+      b.addFiles({QUrl::fromLocalFile(castVideo),
+                  QUrl::fromLocalFile(dir.filePath("Fourth.mkv"))});
+      b.setVolume(70);
+      b.setOutputMode("chromecast");
+      b.discoverReceivers();
+      QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
+      b.setReceiver("test-receiver");
+      // The other protocol's receivers are not offered, but each is remembered.
+      b.setOutputMode("dlna");
+      QVERIFY(b.receivers().isEmpty() && b.receiver().isEmpty());
+      b.play(0);
+      QVERIFY(b.error().contains("choose a receiver"));
+      b.discoverReceivers();
+      QTRY_COMPARE_WITH_TIMEOUT(b.receivers().size(), 1, 5000);
+      b.setReceiver("test-receiver");
+      QVERIFY(b.receiver().isEmpty());
+      b.setReceiver("test-tv");
+      b.setOutputMode("local");
+      b.setOutputMode("chromecast");
+      QCOMPARE(b.receiver(), QString("test-receiver"));
+      b.setOutputMode("dlna");
+      QCOMPARE(b.receiver(), QString("test-tv"));
+
+      // The TV's own volume is shown and kept; Beam's 70 would be loud on it.
+      QSignalSpy remote(&b.m_cast, &OutputDriver::status);
+      b.play(0);
+      QTRY_VERIFY_WITH_TIMEOUT(b.ready() && b.playing(), 5000);
+      QCOMPARE(b.volume(), 12);
+      QTRY_VERIFY(!sentVolumes(remote).isEmpty());
+      for (const int sent : sentVolumes(remote))
+        QCOMPARE(sent, 12);
+      b.setVolume(20);
+      QTRY_COMPARE(sentVolumes(remote).last(), 20);
+
+      // This TV plays nothing that is still being converted.
+      QTRY_COMPARE_WITH_TIMEOUT(b.playlist()[1].toMap()["castStatus"].toString(),
+                                QString("needed"), 10000);
+      const QString onAir = b.m_remoteId;
+      b.play(1);
+      QCOMPARE(b.m_remoteId, onAir);
+      QVERIFY(b.mediaActive() && b.error().contains("preparing a copy"));
+      QTRY_COMPARE_WITH_TIMEOUT(b.playlist()[1].toMap()["castStatus"].toString(),
+                                QString("ready"), 15000);
+      b.play(1);
+      QVERIFY(b.m_remoteId != onAir);
+      QTRY_VERIFY(b.playing());
+      b.flushSession();
+      b.endProjection();
+      QCOMPARE(b.volume(), 70);
+    }
+    Backend restored(state, true);
+    QCOMPARE(restored.outputMode(), QString("dlna"));
+    QCOMPARE(restored.receiver(), QString("test-tv"));
+    QCOMPARE(restored.volume(), 70);
+    restored.discoverReceivers();
+    QTRY_COMPARE_WITH_TIMEOUT(restored.receivers().size(), 1, 5000);
+  }
+  void dlnaPlaysWhileConverting() {
+    StreamFixture f(dir);
+    QVERIFY(f.make("Fifth.mkv"));
+    qputenv("BEAM_FAKE_STREAMS", "1");
+    const auto unset = qScopeGuard([] { qunsetenv("BEAM_FAKE_STREAMS"); });
+    Backend b(dir.filePath("dlna-stream.json"), true);
+    b.addFiles({QUrl::fromLocalFile(dir.filePath("Fifth.mkv"))});
+    QTRY_COMPARE_WITH_TIMEOUT(b.playlist()[0].toMap()["castStatus"].toString(),
+                              QString("needed"), 10000);
+    b.setOutputMode("dlna");
+    b.discoverReceivers();
+    QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
+    b.setReceiver("test-tv");
+    QSignalSpy remote(&b.m_cast, &OutputDriver::status);
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(b.mediaActive(), 13000);
+    QVERIFY(b.error().isEmpty());
+    QTRY_VERIFY(f.sent(remote).endsWith(".stream/index.m3u8"));
+  }
   void chromecastPrivateCueAndLifecycle() {
     const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
     const auto restore = qScopeGuard([original] {
@@ -734,6 +823,10 @@ private slots:
     auto *prepare = findItem(window->contentItem(), "prepareRow0");
     QVERIFY(prepare);
     QTRY_VERIFY_WITH_TIMEOUT(prepare->isVisible(), 5000);
+    b.setOutputMode("dlna");
+    QTRY_COMPARE(mode->property("currentIndex").toInt(), 2);
+    QCOMPARE(mode->property("displayText").toString(), QString("Wireless · DLNA TV"));
+    QVERIFY(receiver->isVisible() && prepare->isVisible());
     b.setOutputMode("local");
     QTest::qWait(20);
     QVERIFY(!receiver->isVisible());

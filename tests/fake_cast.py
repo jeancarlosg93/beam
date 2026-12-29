@@ -10,6 +10,8 @@ def emit(event, **data):
     print(json.dumps(dict(event=event, **data)), flush=True)
 
 
+# Beam runs one script for each protocol; this stands in for both.
+dlna = any(name.endswith("dlna.py") for name in sys.argv)
 item = None
 position = 0
 slow = False
@@ -17,7 +19,8 @@ for line in sys.stdin:
     request = json.loads(line)
     op = request["op"]
     if op == "discover":
-        emit("devices", devices=[dict(id="test-receiver", label="Synthetic receiver")])
+        emit("devices", devices=[dict(id="test-tv", label="Synthetic TV") if dlna else
+                                 dict(id="test-receiver", label="Synthetic receiver")])
     elif op == "connect":
         if request["id"] == "error":
             emit("error", message="Synthetic connection failure")
@@ -26,7 +29,8 @@ for line in sys.stdin:
             sys.exit(1)
         else:
             slow = request["id"] == "slow-goodbye"
-            emit("connected", fixedVolume=request["id"] == "fixed-volume" or bool(os.environ.get("BEAM_FAKE_FIXED_VOLUME")))
+            emit("connected", fixedVolume=request["id"] == "fixed-volume" or bool(os.environ.get("BEAM_FAKE_FIXED_VOLUME")),
+                 **(dict(volume=12, streams=bool(os.environ.get("BEAM_FAKE_STREAMS"))) if dlna else {}))
     elif op == "fragmented_status":
         # A pipe read need not line up with JSON message boundaries.
         sys.stdout.write('{"event":"sta')
@@ -47,7 +51,7 @@ for line in sys.stdin:
         emit("status", id=item, state="PAUSED", position=position, duration=60)
     elif op == "volume":
         # Lets tests see that a volume command reached the receiver.
-        emit("status", id="volume-sent", state="PLAYING", position=0, duration=0)
+        emit("status", id="volume-sent", state="PLAYING", position=0, duration=0, volume=request["volume"])
     elif op == "stop":
         item = None
     elif op in ("disconnect", "drop"):

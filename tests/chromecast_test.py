@@ -10,6 +10,7 @@ import io
 import json
 from pathlib import Path
 import queue
+import sys
 import tempfile
 import threading
 from types import SimpleNamespace
@@ -17,6 +18,8 @@ from unittest.mock import Mock, patch
 from uuid import UUID
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import castserver
 spec = importlib.util.spec_from_file_location("cast_driver", Path(__file__).resolve().parents[1] / "src/chromecast.py")
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
@@ -27,7 +30,7 @@ class MediaTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "private video.mp4"
         self.path.write_bytes(b"0123456789")
-        self.server = driver.MediaServer(("127.0.0.1", 0))
+        self.server = castserver.MediaServer(("127.0.0.1", 0))
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.token = self.server.publish(str(self.path))
@@ -128,21 +131,21 @@ class AddressTests(unittest.TestCase):
     def test_lan_address_wins_over_vpn(self):
         adapters = [SimpleNamespace(ips=[SimpleNamespace(ip="100.101.109.47", network_prefix=32)]),
                     SimpleNamespace(ips=[SimpleNamespace(ip="10.0.0.100", network_prefix=24)])]
-        self.assertEqual(driver.local_address("10.0.0.30", adapters), ("10.0.0.100", True))
+        self.assertEqual(castserver.local_address("10.0.0.30", adapters), ("10.0.0.100", True))
 
 
     def test_most_specific_lan_subnet_wins(self):
         adapters = [SimpleNamespace(ips=[SimpleNamespace(ip="10.0.1.2", network_prefix=16)]),
                     SimpleNamespace(ips=[SimpleNamespace(ip="10.0.0.100", network_prefix=24)])]
-        self.assertEqual(driver.local_address("10.0.0.30", adapters), ("10.0.0.100", True))
+        self.assertEqual(castserver.local_address("10.0.0.30", adapters), ("10.0.0.100", True))
 
     def test_off_link_receiver_uses_route_without_binding_to_interface(self):
         adapters = [SimpleNamespace(ips=[SimpleNamespace(ip=("::1", 0, 0), network_prefix=128),
                                          SimpleNamespace(ip="127.0.0.1", network_prefix=8)])]
-        with patch.object(driver.socket, "socket") as socket:
+        with patch.object(castserver.socket, "socket") as socket:
             route = socket.return_value.__enter__.return_value
             route.getsockname.return_value = ("192.168.1.2", 12345)
-            self.assertEqual(driver.local_address("10.0.0.30", adapters), ("192.168.1.2", False))
+            self.assertEqual(castserver.local_address("10.0.0.30", adapters), ("192.168.1.2", False))
         route.connect.assert_called_once_with(("10.0.0.30", 8009))
 
 
@@ -273,7 +276,7 @@ class SessionTests(unittest.TestCase):
             self.session.server.reached = state.get("reached", False)
             messages = []
             with patch.object(driver, "emit") as emit, \
-                    patch.object(driver.shutil, "which", return_value=state.get("ufw")):
+                    patch.object(castserver.shutil, "which", return_value=state.get("ufw")):
                 if state.get("status"):
                     self.session.event("status", self.status("IDLE", reason="ERROR"))
                 else:
@@ -345,7 +348,7 @@ class ConnectionTests(unittest.TestCase):
         adapters = [SimpleNamespace(name="eth0", ips=[SimpleNamespace(ip="10.0.0.100", network_prefix=24)])]
         ifaddr = SimpleNamespace(get_adapters=lambda: adapters)
         with patch.dict("sys.modules", ifaddr=ifaddr), patch.dict("os.environ", BEAM_CAST_PORT="45001"), \
-                patch.object(driver, "MediaServer") as server, patch.object(driver.threading, "Thread") as thread, \
+                patch.object(castserver, "MediaServer") as server, patch.object(castserver.threading, "Thread") as thread, \
                 patch.object(driver, "emit") as emit:
             session.command({"op": "connect", "id": str(UUID(int=1))})
         library.get_listed_chromecasts.assert_called_once_with(
@@ -370,9 +373,9 @@ class ConnectionTests(unittest.TestCase):
         library.get_listed_chromecasts.return_value = ([cast], Mock())
         session = driver.CastSession(library, queue.Queue())
         ifaddr = SimpleNamespace(get_adapters=lambda: [])
-        with patch.dict("sys.modules", ifaddr=ifaddr), patch.object(driver, "MediaServer"), \
-                patch.object(driver.threading, "Thread"), patch.object(driver, "emit") as emit, \
-                patch.object(driver, "local_address", return_value=("10.0.0.100", False)):
+        with patch.dict("sys.modules", ifaddr=ifaddr), patch.object(castserver, "MediaServer"), \
+                patch.object(castserver.threading, "Thread"), patch.object(driver, "emit") as emit, \
+                patch.object(castserver, "local_address", return_value=("10.0.0.100", False)):
             session.command({"op": "connect", "id": str(UUID(int=1))})
             session.command({"op": "volume", "volume": 35, "muted": True})
         emit.assert_called_once_with("connected", fixedVolume=True)

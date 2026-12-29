@@ -13,7 +13,7 @@ CastOutput::CastOutput(QObject *parent) : OutputDriver(parent) {
   connect(&m_deadline, &QTimer::timeout, this, [this] {
     close();
     emit failed(
-        tr("Chromecast did not respond. Check the network and try again."));
+        tr("The receiver did not respond. Check the network and try again."));
   });
 }
 CastOutput::~CastOutput() {
@@ -26,6 +26,12 @@ CastOutput::~CastOutput() {
       process->kill();
   }
 }
+void CastOutput::setProtocol(const QString &protocol) {
+  if (protocol == m_protocol || m_active || m_discovering)
+    return;
+  close(); // A helper that has searched stays to connect, but not to these.
+  m_protocol = protocol;
+}
 void CastOutput::start(const QJsonObject &request) {
   m_first = request;
   m_deadline.start();
@@ -36,17 +42,19 @@ void CastOutput::launch() {
   if (m_first.isEmpty())
     return;
   if (!m_process) {
-    const QString script = m_dir.filePath("chromecast.py");
-    if (!QFile::exists(script) && !QFile::copy(":/chromecast.py", script)) {
-      close();
-      emit failed(tr("Cannot prepare Chromecast support."));
-      return;
-    }
+    const QString script = m_protocol + ".py";
+    for (const QString &name : {QString("castserver.py"), script})
+      if (!QFile::exists(m_dir.filePath(name)) &&
+          !QFile::copy(":/" + name, m_dir.filePath(name))) {
+        close();
+        emit failed(tr("Cannot prepare wireless support."));
+        return;
+      }
     QString python = qEnvironmentVariable("BEAM_CAST_PYTHON");
     if (python.isEmpty()) {
       python = QDir::homePath() + "/.local/share/beam/cast-env/bin/python";
-      if (!QFile::exists(python))
-        python = "python3";
+      if (!chromecast() || !QFile::exists(python))
+        python = "python3"; // DLNA needs no package.
     }
     m_buffer.clear();
     m_hadError = false;
@@ -63,13 +71,15 @@ void CastOutput::launch() {
               std::exchange(m_process, nullptr)->deleteLater();
               close();
               emit failed(
-                  tr("Cannot start Chromecast support. Install Python 3 and "
-                     "PyChromecast (python-pychromecast)."));
+                  chromecast()
+                      ? tr("Cannot start Chromecast support. Install Python 3 "
+                           "and PyChromecast (python-pychromecast).")
+                      : tr("Cannot start DLNA support. Install Python 3."));
             });
     connect(process,
             qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             &CastOutput::stopped);
-    process->start(python, {"-u", script});
+    process->start(python, {"-u", m_dir.filePath(script)});
     if (!m_process)
       return; // Failed at once.
   }
@@ -84,8 +94,11 @@ void CastOutput::stopped(int code) {
   m_ready = m_active = m_discovering = false;
   emit stateChanged();
   if (code && !m_hadError)
-    emit failed(tr("Chromecast support stopped. Check that PyChromecast "
-                   "(python-pychromecast) is installed and try again."));
+    emit failed(
+        chromecast()
+            ? tr("Chromecast support stopped. Check that PyChromecast "
+                 "(python-pychromecast) is installed and try again.")
+            : tr("DLNA support stopped unexpectedly. Try again."));
 }
 void CastOutput::send(const QJsonObject &request) {
   if (m_process)
@@ -149,6 +162,8 @@ void CastOutput::read() {
     } else if (event == "connected") {
       m_deadline.stop();
       m_fixedVolume = o["fixedVolume"].toBool();
+      m_volume = o["volume"].toInt(-1);
+      m_streams = o["streams"].toBool(true);
       m_ready = true;
     } else if (event == "error") {
       m_hadError = true;
