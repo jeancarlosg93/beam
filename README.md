@@ -8,9 +8,15 @@ https://github.com/user-attachments/assets/39a48f17-fe75-4d1b-b71f-d3c8f3010e39
 
 ![Beam in a dark theme: the next video cued on the left, the audience output on the right, the playlist below](docs/screenshots/dark.png)
 
-Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, classrooms, talks and events: any time a laptop feeds a bigger screen. [mpv](https://mpv.io) plays the video; Beam is the control desk in front of it. It follows your Omarchy theme and language live.
+Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, classrooms, talks and events: any time a laptop feeds a bigger screen, over a cable or your network. [mpv](https://mpv.io) plays the video; Beam is the control desk in front of it. It follows your Omarchy theme and language live.
 
-[Install](#install) · [First screening](#first-screening) · [Shortcuts](#shortcuts) · [Guide](docs/guide.md) · [Release notes](docs/release-0.6.0.md) · [Credits](#credits)
+[What's new](#whats-new) · [Install](#install) · [First screening](#first-screening) · [Shortcuts](#shortcuts) · [Guide](docs/guide.md) · [Release notes](docs/release-0.6.0.md) · [Credits](#credits)
+
+## What's new
+
+- **0.6: Fire TVs and DLNA TVs.** Beam can now play to them over your network, not only to a Chromecast. A Fire TV needs a free receiver app. No Fire TV and no TV with DLNA of its own has been tried yet: if you have one, [say how it went](https://github.com/jeancarlosg93/beam/issues). [Release notes](docs/release-0.6.0.md)
+- **0.5: No more waiting for a whole conversion.** A video that a Chromecast cannot play as it is now starts once the first 10 seconds or so are converted. Beam converts the rest while it plays, if your computer is fast enough. [Release notes](docs/release-0.5.0.md)
+- **0.4: 19 more languages.** Beam speaks 21, and changes with the one you pick in Omarchy. [Release notes](docs/release-0.4.0.md)
 
 ## What it does
 
@@ -54,7 +60,7 @@ mkdir -p ~/.local && curl -fL https://github.com/jeancarlosg93/beam/releases/dow
 
 Then open **Beam** from the launcher. Omarchy already has everything Beam needs; update your system first if its Qt is older than 6.12. To update Beam, run the command of the newer release.
 
-Two optional extras:
+Optional extras:
 
 ```sh
 # Offer Beam for videos and playlists in the file manager
@@ -110,11 +116,11 @@ Your playlist and settings stay in `~/.local/share/beam` until you delete that f
 ## First screening
 
 1. **Add media**, drop files on the window, or run `beam film.mp4`.
-2. Choose the monitor, TV or projector and **Start projection**. The audience sees the standby screen.
+2. Choose the monitor, TV or projector and **Start projection**. The audience sees the standby screen. To play over your network instead, [set up a Chromecast](docs/guide.md#chromecast) or [a Fire TV or DLNA TV](docs/guide.md#fire-tv-and-dlna-tvs).
 3. Click a video to cue it, and set where it starts.
 4. **Play cue**. Pause holds the picture, Stop returns to standby, **End projection** closes it.
 
-Try it with your screen, speakers or Chromecast before people arrive.
+Try it with your screen, speakers or wireless receiver before people arrive.
 
 ## Shortcuts
 
@@ -145,7 +151,7 @@ Beam stands on other people's work:
 
 - **[Omacut](https://github.com/omacom/omacut)** and **[Monologue](https://github.com/omacom/monologue)** by David Heinemeier Hansson (MIT). Beam's live theme and translation code is adapted from these Omarchy apps, and its controls follow the look of [Omarchy](https://github.com/omacom/omarchy)'s own shell.
 - **[mpv](https://mpv.io)** and libmpv play every video, for the audience and in the two monitors.
-- **[FFmpeg](https://ffmpeg.org)** reads media details, makes stills, and prepares copies for Chromecast.
+- **[FFmpeg](https://ffmpeg.org)** reads media details, makes stills, and converts videos for wireless receivers.
 - **[Qt 6](https://www.qt.io)** draws the interface.
 - **[PyChromecast](https://github.com/home-assistant-libs/pychromecast)** (optional) talks to Chromecast receivers.
 
