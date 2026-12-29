@@ -114,27 +114,27 @@
       <li xml:lang="vi">Tắt hình ngay lập tức, có hoặc không có tiếng</li>
       <li xml:lang="zh-CN">让画面立即变黑，声音可以保留，也可以关闭</li>
       <li xml:lang="zh-TW">讓畫面立刻變黑，聲音可以保留，也可以關閉</li>
-      <li>Play to a connected display or a Chromecast</li>
-      <li xml:lang="ar">شغّل على شاشة موصولة أو على Chromecast</li>
-      <li xml:lang="da">Vis på en tilsluttet skærm eller en Chromecast</li>
-      <li xml:lang="de">Zeige Videos auf einem verbundenen Bildschirm oder über Chromecast</li>
-      <li xml:lang="es">Reproduce en una pantalla conectada o en un Chromecast</li>
-      <li xml:lang="fr">Diffusez sur un écran connecté ou sur un Chromecast</li>
-      <li xml:lang="hi">जुड़े हुए डिस्प्ले या Chromecast पर चलाएँ</li>
-      <li xml:lang="id">Putar ke layar yang tersambung atau ke Chromecast</li>
-      <li xml:lang="it">Riproduci su uno schermo collegato o su un Chromecast</li>
-      <li xml:lang="ja">接続したディスプレイでも Chromecast でも再生</li>
-      <li xml:lang="ko">연결된 디스플레이 또는 Chromecast에서 재생</li>
-      <li xml:lang="nl">Speel af op een aangesloten scherm of een Chromecast</li>
-      <li xml:lang="pl">Odtwarzaj na podłączonym ekranie lub na Chromecaście</li>
-      <li xml:lang="pt">Reproduz num ecrã ligado por cabo ou num Chromecast</li>
-      <li xml:lang="pt-BR">Reproduza em uma tela conectada ou em um Chromecast</li>
-      <li xml:lang="ru">Показывайте на подключённом экране или через Chromecast</li>
-      <li xml:lang="tr">Bağlı bir ekranda veya Chromecast’te oynatın</li>
-      <li xml:lang="uk">Показуйте на підключеному екрані або через Chromecast</li>
-      <li xml:lang="vi">Phát ra màn hình đã kết nối hoặc Chromecast</li>
-      <li xml:lang="zh-CN">在已连接的显示器或 Chromecast 上播放</li>
-      <li xml:lang="zh-TW">在已連接的顯示器或 Chromecast 上播放</li>
+      <li>Play to a connected display, a Chromecast or a DLNA TV</li>
+      <li xml:lang="ar">شغّل على شاشة موصولة أو على Chromecast أو على تلفاز DLNA</li>
+      <li xml:lang="da">Vis på en tilsluttet skærm, en Chromecast eller et DLNA-tv</li>
+      <li xml:lang="de">Zeige Videos auf einem verbundenen Bildschirm, über Chromecast oder auf einem DLNA-TV</li>
+      <li xml:lang="es">Reproduce en una pantalla conectada, en un Chromecast o en una TV DLNA</li>
+      <li xml:lang="fr">Diffusez sur un écran connecté, sur un Chromecast ou sur une TV DLNA</li>
+      <li xml:lang="hi">जुड़े हुए डिस्प्ले, Chromecast या DLNA टीवी पर चलाएँ</li>
+      <li xml:lang="id">Putar ke layar yang tersambung, ke Chromecast, atau ke TV DLNA</li>
+      <li xml:lang="it">Riproduci su uno schermo collegato, su un Chromecast o su una TV DLNA</li>
+      <li xml:lang="ja">接続したディスプレイでも、Chromecast でも、DLNA テレビでも再生</li>
+      <li xml:lang="ko">연결된 디스플레이, Chromecast 또는 DLNA TV에서 재생</li>
+      <li xml:lang="nl">Speel af op een aangesloten scherm, een Chromecast of een DLNA-tv</li>
+      <li xml:lang="pl">Odtwarzaj na podłączonym ekranie, na Chromecaście lub na telewizorze DLNA</li>
+      <li xml:lang="pt">Reproduz num ecrã ligado por cabo, num Chromecast ou numa TV DLNA</li>
+      <li xml:lang="pt-BR">Reproduza em uma tela conectada, em um Chromecast ou em uma TV DLNA</li>
+      <li xml:lang="ru">Показывайте на подключённом экране, через Chromecast или на DLNA-телевизоре</li>
+      <li xml:lang="tr">Bağlı bir ekranda, Chromecast’te veya DLNA TV’de oynatın</li>
+      <li xml:lang="uk">Показуйте на підключеному екрані, через Chromecast або на DLNA-телевізорі</li>
+      <li xml:lang="vi">Phát ra màn hình đã kết nối, Chromecast hoặc TV DLNA</li>
+      <li xml:lang="zh-CN">在已连接的显示器、Chromecast 或 DLNA 电视上播放</li>
+      <li xml:lang="zh-TW">在已連接的顯示器、Chromecast 或 DLNA 電視上播放</li>
       <li>Save playlists, or exchange them as M3U</li>
       <li xml:lang="ar">احفظ قوائم التشغيل، أو استوردها وصدّرها بتنسيق M3U</li>
       <li xml:lang="da">Gem afspilningslister, eller udveksl dem som M3U</li>
@@ -220,6 +220,15 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.0" date="2026-12-29">
+      <description>
+        <p>
+          Beam now also plays to Fire TVs with a receiver app, and to TVs that know DLNA. The Pause and Play media keys
+          work while a wireless receiver is still loading a video.
+        </p>
+      </description>
+      <url>https://github.com/jeancarlosg93/beam/blob/master/docs/release-0.6.0.md</url>
+    </release>
     <release version="0.5.0" date="2026-12-29">
       <description>
         <p>
