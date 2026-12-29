@@ -83,7 +83,7 @@ QVariantMap MprisPlayer::properties() const {
 void MprisPlayer::advance(int i) {
     // MPRIS next/previous preserve pause or standby, unlike the explicit cue buttons.
     if (!b->mediaActive()) { b->cue(i); return; }
-    const bool paused=!b->playing();
+    const bool paused=!b->playing() && b->pauseWanted();
     b->play(i, paused);
 }
 void MprisPlayer::Next() { if (canNext()) advance((b->current()+1)%b->count()); }

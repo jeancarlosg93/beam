@@ -114,6 +114,8 @@ public:
                          : m_cast.active();
   }
   bool playing() const { return m_media && !m_paused; }
+  // What the operator asked for. A receiver that loads does neither yet.
+  bool pauseWanted() const { return m_desiredPaused; }
   bool mediaActive() const { return m_media; }
   bool ready() const {
     return localOutput() ? m_socket.state() == QLocalSocket::ConnectedState

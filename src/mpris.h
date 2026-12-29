@@ -104,8 +104,8 @@ public:
     bool canControl() const { return true; }
     QVariantMap properties() const;
 public slots:
-    void Play() { if (!b->playing()) b->togglePause(); }
-    void Pause() { if (b->playing()) b->pause(); }
+    void Play() { if (!b->playing() && (!b->mediaActive() || b->pauseWanted())) b->togglePause(); }
+    void Pause() { b->pause(); }
     void PlayPause() { b->togglePause(); }
     void Stop() { b->stop(); }
     void Next();

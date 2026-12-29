@@ -664,6 +664,45 @@ private slots:
     QVERIFY(b.error().isEmpty());
     QTRY_VERIFY(f.sent(remote).endsWith(".stream/index.m3u8"));
   }
+  // A receiver that loads is neither playing nor paused. The keys go by what
+  // the operator last asked for.
+  void mediaKeysWhileTheReceiverLoads() {
+    const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
+    const auto restore = qScopeGuard([original] {
+      if (original.isNull()) qunsetenv("BEAM_CAST_PYTHON");
+      else qputenv("BEAM_CAST_PYTHON", original);
+    });
+    qputenv("BEAM_CAST_PYTHON", QFINDTESTDATA("fake_cast.py").toUtf8());
+    Backend b(dir.filePath("loading-keys.json"), true);
+    b.addFiles({QUrl::fromLocalFile(castVideo), QUrl::fromLocalFile(castVideo)});
+    Mpris mpris(&b, "org.mpris.MediaPlayer2.beamloading");
+    auto *player = mpris.findChild<MprisPlayer *>();
+    QVERIFY(player);
+    b.setOutputMode("chromecast");
+    b.discoverReceivers();
+    QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
+    b.setReceiver("test-receiver");
+    b.play(0);
+    QTRY_COMPARE_WITH_TIMEOUT(b.m_remoteState, QString("PLAYING"), 13000);
+    const auto load = [&b] {
+      emit b.m_cast.status({{"id", b.m_remoteId}, {"state", "BUFFERING"}, {"position", 3}, {"duration", 60}});
+      return !b.playing();
+    };
+    QVERIFY(load());
+    player->Play(); // It is what it does already.
+    QVERIFY(!b.m_desiredPaused);
+    player->Pause();
+    QTRY_COMPARE(b.m_remoteState, QString("PAUSED"));
+    player->Play();
+    QTRY_COMPARE(b.m_remoteState, QString("PLAYING"));
+    QVERIFY(load());
+    player->Next();
+    QTRY_VERIFY(b.current() == 1 && b.playing());
+    player->Pause();
+    QTRY_COMPARE(b.m_remoteState, QString("PAUSED"));
+    player->Previous(); // Next and Previous still keep a pause.
+    QTRY_VERIFY(b.current() == 0 && b.m_remoteState == "PAUSED");
+  }
   void chromecastPrivateCueAndLifecycle() {
     const QByteArray original = qgetenv("BEAM_CAST_PYTHON");
     const auto restore = qScopeGuard([original] {
