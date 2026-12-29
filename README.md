@@ -2,6 +2,10 @@
 
 **Play videos on a second monitor, TV or projector, and run it all from one window.** Everyone else sees only the video, fullscreen. You prepare the next one in private.
 
+https://github.com/user-attachments/assets/39a48f17-fe75-4d1b-b71f-d3c8f3010e39
+
+<sub>Film clips, cropped to 16:9: [Sintel](https://durian.blender.org) and [Big Buck Bunny](https://peach.blender.org) © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). [Sprite Fright](https://studio.blender.org/projects/sprite-fright/) © Blender Studio, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Music made with Suno.</sub>
+
 ![Beam in a dark theme: the next video cued on the left, the audience output on the right, the playlist below](docs/screenshots/dark.png)
 
 Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, classrooms, talks and events: any time a laptop feeds a bigger screen. [mpv](https://mpv.io) plays the video; Beam is the control desk in front of it. It follows your Omarchy theme and language live.
