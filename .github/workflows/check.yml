@@ -1,5 +1,11 @@
 name: Build and test
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  # Weekly, to notice when a new mpv, Qt or ffmpeg in Arch breaks Beam.
+  schedule:
+    - cron: '17 6 * * 1'
 jobs:
   arch:
     runs-on: ubuntu-latest
