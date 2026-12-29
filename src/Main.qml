@@ -40,12 +40,12 @@ ApplicationWindow {
         // A copy being made is always shown, so it can always be cancelled.
         if (backend.localOutput && !["queued","preparing"].includes(status)) return ""
         switch (status) {
-        case "needed": return qsTr("Needs preparing for Chromecast")
-        case "queued": return qsTr("Waiting to prepare for Chromecast")
-        case "preparing": return qsTr("Preparing for Chromecast · %1%").arg(Math.floor(backend.castProgress*100))
+        case "needed": return qsTr("Needs preparing for the receiver")
+        case "queued": return qsTr("Waiting to prepare for the receiver")
+        case "preparing": return qsTr("Preparing for the receiver · %1%").arg(Math.floor(backend.castProgress*100))
         case "streaming": return qsTr("Playing while converting · %1% · No seeking yet").arg(Math.floor(backend.castProgress*100))
-        case "ready": return qsTr("Prepared for Chromecast")
-        case "failed": return qsTr("Preparing for Chromecast failed")
+        case "ready": return qsTr("Prepared for the receiver")
+        case "failed": return qsTr("Preparing for the receiver failed")
         }
         return ""
     }
@@ -159,11 +159,12 @@ ApplicationWindow {
                 BeamComboBox {
                     objectName: "outputMode"; quiet: true
                     Layout.fillWidth: true; Layout.minimumWidth: 72; Layout.maximumWidth: 210
-                    model: [qsTr("Connected display"), qsTr("Wireless · Chromecast")]
-                    currentIndex: backend.localOutput ? 0 : 1
+                    readonly property var modes: ["local", "chromecast", "dlna"]
+                    model: [qsTr("Connected display"), qsTr("Wireless · Chromecast"), qsTr("Wireless · DLNA TV")]
+                    currentIndex: modes.indexOf(backend.outputMode)
                     enabled: !backend.projecting && !backend.discovering
                     Accessible.name: qsTr("Output type")
-                    onActivated: { backend.outputMode = currentIndex === 0 ? "local" : "chromecast"; if (currentIndex === 1) backend.discoverReceivers() }
+                    onActivated: { backend.outputMode = modes[currentIndex]; if (currentIndex > 0) backend.discoverReceivers() }
                 }
                 BeamComboBox {
                     visible: backend.localOutput; quiet: true
@@ -181,7 +182,7 @@ ApplicationWindow {
                     currentIndex: backend.receivers.map(d => d.id).indexOf(backend.receiver)
                     enabled: !backend.projecting && !backend.discovering
                     displayText: currentIndex < 0 ? qsTr("Choose receiver") : currentText
-                    Accessible.name: qsTr("Chromecast receiver")
+                    Accessible.name: qsTr("Receiver")
                     onActivated: backend.receiver = backend.receivers[currentIndex].id
                 }
                 BeamButton {
@@ -459,7 +460,7 @@ ApplicationWindow {
                 }
                 BeamButton {
                     visible: !backend.localOutput && backend.castPending; bordered: true
-                    text: qsTr("Prepare all"); Accessible.name: qsTr("Prepare all for Chromecast")
+                    text: qsTr("Prepare all"); Accessible.name: qsTr("Prepare all for the receiver")
                     onClicked: backend.prepareAllForCast()
                 }
                 BeamButton { text: qsTr("Open…"); onClicked: win.openPlaylist() }
@@ -635,7 +636,7 @@ ApplicationWindow {
                                          && (busy || !backend.localOutput && ["needed","failed"].includes(row.castStatus))
                                 text: busy ? qsTr("Cancel") : qsTr("Prepare")
                                 bordered: !busy; implicitHeight: 26; font.pixelSize: win.small
-                                Accessible.name: busy ? qsTr("Cancel preparing") : qsTr("Prepare for Chromecast")
+                                Accessible.name: busy ? qsTr("Cancel preparing") : qsTr("Prepare for the receiver")
                                 onClicked: busy ? backend.cancelCastPrep(row.index) : backend.prepareForCast(row.index)
                             }
                             Label { text: backend.clock(row.duration); color: theme.colors.light_foreground; font.pixelSize: win.small; font.features: { "tnum": 1 } }
@@ -819,8 +820,8 @@ ApplicationWindow {
                         }
                         Label {
                             visible: !backend.localOutput; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                            text: win.sentences([qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen."),
-                                backend.cueItem.castStatus && !["ok","unknown"].includes(backend.cueItem.castStatus) ? qsTr("This video is converted to a Chromecast-ready copy; the original is untouched.") : "",
+                            text: win.sentences([qsTr("The receiver chooses the video’s audio, subtitles and aspect. Stop uses its idle screen."),
+                                backend.cueItem.castStatus && !["ok","unknown"].includes(backend.cueItem.castStatus) ? qsTr("This video is converted to a copy the receiver can play; the original is untouched.") : "",
                                 backend.volumeFixed ? qsTr("This receiver’s volume is set with the TV remote.") : ""])
                             color: theme.colors.light_foreground; font.pixelSize: win.small
                         }
@@ -829,7 +830,7 @@ ApplicationWindow {
                             BeamButton {
                                 objectName: "prepareCue"; bordered: true
                                 visible: !backend.localOutput && ["needed","failed","queued","preparing"].includes(backend.cueItem.castStatus)
-                                text: ["queued","preparing"].includes(backend.cueItem.castStatus) ? qsTr("Cancel preparing") : qsTr("Prepare for Chromecast")
+                                text: ["queued","preparing"].includes(backend.cueItem.castStatus) ? qsTr("Cancel preparing") : qsTr("Prepare for the receiver")
                                 onClicked: ["queued","preparing"].includes(backend.cueItem.castStatus) ? backend.cancelCastPrep(backend.cueIndex) : backend.prepareForCast(backend.cueIndex)
                             }
                             BeamButton { text: qsTr("Relink cue…"); bordered: true; enabled: backend.cueIndex >= 0; onClicked: backend.choosePlaylist("relink") }
@@ -888,7 +889,7 @@ ApplicationWindow {
                             BeamButton { text: qsTr("Import M3U…"); bordered: true; onClicked: win.openPlaylist() }
                             BeamButton { text: qsTr("Export M3U…"); bordered: true; onClicked: backend.choosePlaylist("export") }
                             BeamButton { text: qsTr("Shuffle"); bordered: true; onClicked: backend.shuffle() }
-                            BeamButton { visible: !backend.localOutput; bordered: true; text: qsTr("Prepare all for Chromecast"); enabled: backend.castPending; onClicked: backend.prepareAllForCast() }
+                            BeamButton { visible: !backend.localOutput; bordered: true; text: qsTr("Prepare all for the receiver"); enabled: backend.castPending; onClicked: backend.prepareAllForCast() }
                         }
                     }
 

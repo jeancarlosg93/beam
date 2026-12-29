@@ -38,7 +38,7 @@ else
   ./beam_tests -functions | tr -d '()'
 fi | xargs -P "$jobs" -I{} sh -c "$run_one" _ {} || failed=1
 if [ "$#" -eq 0 ]; then
-  for test in setup_output chromecast i18n; do
+  for test in setup_output chromecast dlna i18n; do
     python3 "$ROOT/tests/${test}_test.py" || failed=1
   done
   wait "$lifecycle" || failed=1

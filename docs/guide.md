@@ -7,6 +7,7 @@ Everything Beam does, in detail. The [README](../README.md) has the short versio
 - [Playlists](#playlists)
 - [Displays](#displays)
 - [Chromecast](#chromecast)
+- [Fire TV and DLNA TVs](#fire-tv-and-dlna-tvs)
 - [Media controls and shortcuts](#media-controls-and-shortcuts)
 - [Command line](#command-line)
 - [Files, language and environment](#files-language-and-environment)
@@ -102,7 +103,7 @@ Disconnect revoke the URL. Active responses already being read may finish.
 
 MP4 files with H.264 (8-bit 4:2:0, up to
 1080p) and AAC/MP3 audio, and WebM with VP8 and Opus/Vorbis, are sent unchanged.
-Anything else is marked **Needs preparing for Chromecast** in the playlist.
+Anything else is marked **Needs preparing for the receiver** in the playlist.
 **Prepare** on that row (or **Prepare all** in the playlist header) makes a
 Chromecast-ready MP4 copy ahead of the screening, one file at a time; **Cancel**
 on a queued or converting row stops it. Closing Beam ends projection but not
@@ -144,9 +145,71 @@ is reachable. Network loss cannot guarantee the remote picture stops immediately
 Automated coverage uses a simulated receiver and real local HTTP range requests.
 Tests with a real Chromecast in December 2026 also verified playing while converting,
 pause and resume, seeking while playing and paused, playing to the end, the finished
-copy, a conversion that stops halfway, and the message for a blocked port. Starting a
-cue later than its beginning was last tried in October 2026. Check picture,
-audio and reconnect behavior with the intended receiver before use in a screening.
+copy, a conversion that stops halfway, the message for a blocked port, and starting a
+cue later than its beginning. Check picture, audio and reconnect behavior with the
+intended receiver before use in a screening.
+
+## Fire TV and DLNA TVs
+
+Many smart TVs can play a video that another device sends them, with a standard called
+DLNA. A Fire TV cannot by itself, but a receiver app adds it:
+[Screenatic](https://screenatic.com) is free and is in the Amazon Appstore, also for Fire
+TVs with Vega OS. Open the app and leave it open; the TV can be found only meanwhile.
+On other TVs, look for DLNA, media sharing or a similar word in the network settings.
+
+Choose **Wireless · DLNA TV** in the output selector, then search, connect and play as
+with a [Chromecast](#chromecast). Files are prepared by the same rules and share the same
+copies. This needs Python 3 and no package.
+
+The TV's answers to the search are blocked by Omarchy's firewall, as is the TV when it
+comes for the video. One rule opens port 45000 for both, UDP and TCP
+(`BEAM_CAST_PORT` selects another port):
+
+```sh
+sudo ufw allow 45000 comment 'Beam DLNA'
+```
+
+To let in nothing but the TV, name its address, which then has to stay the same:
+`sudo ufw allow from 192.168.1.40 to any port 45000`.
+
+What differs from a Chromecast:
+
+- **Volume.** Beam shows the TV's own volume when it connects, and changes it only when
+  you move the slider or a video has a volume of its own. Your volume for connected
+  displays comes back when you disconnect.
+- **Starting later than the beginning, or paused.** DLNA has no such request. The video
+  starts and is moved or paused at once, so the audience may see its first moment.
+- **Seeking while paused.** Some receivers, such as Kodi, move only while they play. Beam
+  then resumes the video for a moment and pauses it at the new place.
+- **Mute.** A receiver that cannot be muted is turned down to nothing, and back.
+- **Playing while converting** is offered only if the TV says that it knows HLS streams;
+  otherwise play the video again when its copy is ready. That is so with Kodi.
+- **Permission.** Some TVs ask on their screen whether this computer is allowed. Beam
+  waits 30 seconds for an answer.
+- **Seeking** goes to whole seconds.
+- If somebody stops the video with the TV's remote, Beam stops too, and Auto next does
+  not go on. If another device sends the TV a video, Beam disconnects and leaves it be.
+
+Receivers differ in how well they follow the standard. Besides the automated tests, Beam
+was tested in December 2026 with:
+
+- Kodi on a real Chromecast with Google TV: finding it, playing, starting later,
+  pausing, seeking while playing and paused, a converted file, playing to the end and
+  stopping. A camera confirmed the picture; nobody listened to the sound.
+- Kodi 21 on an emulated Android TV 11, on which Fire OS 8 is based.
+- Kodi, gmediarender and Rygel on Linux.
+- The DLNA code of Screenatic's Vega OS app running on a computer, behind a firewall
+  with Omarchy's rules.
+
+No Fire TV and no TV with DLNA of its own has been tried yet. Try yours before people
+arrive.
+
+### Trying it without a TV
+
+[Kodi](https://kodi.tv) can stand in for one, on this computer or on another device of
+the same network, such as an Android TV. In its settings, under **Services → UPnP / DLNA**, turn on **Enable
+UPnP support** and **Allow remote control via UPnP**. Leave Kodi open and search for
+receivers in Beam; no firewall rule is needed if both run on the same computer.
 
 ## Media controls and shortcuts
 
@@ -181,7 +244,7 @@ beam --help
 | --- | --- |
 | `~/.local/share/beam/session.json` | The playlist, settings and position in it, written shortly after each change and when Beam ends |
 | `~/.local/share/beam/cast-env` | PyChromecast, when `bin/setup-chromecast` installed it |
-| `~/.cache/beam/chromecast` | Copies prepared for Chromecast; delete the folder to reclaim space |
+| `~/.cache/beam/chromecast` | Copies prepared for wireless receivers; delete the folder to reclaim space |
 
 Files are written atomically. A session file that turns out damaged is kept beside it as `session.json.damaged-…` before Beam starts a new one. Sessions from 0.1 and 0.2 open unchanged.
 
@@ -190,8 +253,8 @@ Omarchy language changes reload live. The [languages Beam has](#translations) co
 | Variable | Effect |
 | --- | --- |
 | `BEAM_HWDEC` | mpv's `hwdec` value for the projection and the monitors; `no` decodes on the CPU |
-| `BEAM_CAST_PORT` | TCP port the receiver fetches video from (45000) |
-| `BEAM_CAST_PYTHON` | Python interpreter that has PyChromecast |
+| `BEAM_CAST_PORT` | TCP port the receiver fetches video from, and UDP port for finding DLNA TVs (45000) |
+| `BEAM_CAST_PYTHON` | Python interpreter for wireless receivers; Chromecast needs PyChromecast in it |
 | `BEAM_CAST_CACHE` | Folder for prepared copies |
 | `BEAM_CAST_ENCODER=software` | Prepare copies without VAAPI |
 
@@ -240,14 +303,15 @@ The version is written in `beam.pro`.
 
 `bin/test` uses generated media, a private session bus and headless mpv to verify cue/live separation, identities, persistence and migration, device/track/aspect/volume settings, blackout, preview cleanup, display recovery, MPRIS and QML keyboard/mouse reorder. Each test runs in its own process with its own home and bus, a few at a time. Separate checks cover the finished program (single instance, signals, crashes, nothing left running), the translations, every language in the smallest window, and display setup against temporary configurations. GitHub CI builds and runs all of it on Arch Linux.
 
-Chromecast tests run offline: a synthetic helper verifies the driver protocol, process failures and reconnects; Python tests cover discovery filtering, connection setup, playback controls, load failures, status isolation, cleanup, LAN address selection and private HTTP media serving. Run them alone with `python3 tests/chromecast_test.py`; neither PyChromecast nor a receiver is needed.
+Chromecast tests run offline: a synthetic helper verifies the driver protocol, process failures and reconnects; Python tests cover discovery filtering, connection setup, playback controls, load failures, status isolation, cleanup, LAN address selection and private HTTP media serving. Run them alone with `python3 tests/chromecast_test.py`; neither PyChromecast nor a receiver is needed. `python3 tests/dlna_test.py` does the same for DLNA with a simulated TV that can be as awkward as real ones.
 
 Physical display placement, speaker routing and real receivers need checks with the hardware; see the [0.2 verification record](specs/beam-0.2-status.md).
 
 ### Output driver boundary
 
 `src/outputdriver.h` defines the remote-output contract independently of queue
-editing and mpv IPC. `CastOutput` supervises an isolated helper process; its
+editing and mpv IPC. `CastOutput` supervises an isolated helper process, which is
+`chromecast.py` or `dlna.py`; both use the media server in `castserver.py`. Their
 newline-delimited JSON commands are `discover`, `connect`, `play`, `pause`, `seek`,
 `volume`, `stop`, and `disconnect`. Events report devices, connection, status and
 errors. Each load has a unique request identity, so late completion events cannot
@@ -255,7 +319,8 @@ advance a newer cue. The helper owns device discovery, local-media serving,
 receiver playback and connection loss; `Backend` owns cue/live identity, playlist
 policy and persistence. The existing local mpv path remains separate.
 
-A future Roku/Fire TV driver can implement `OutputDriver` and report its own
-receiver state without changing private queue behavior. Add an explicit output
-type and capability-specific controls when introducing such a driver; the current
-wireless controls deliberately expose only the initial Chromecast feature set.
+A further protocol, such as Roku's, is another helper that speaks the same JSON, an
+output type in `Backend::setOutputMode` and the selector. When it connects, a helper
+says what its receiver can do: `fixedVolume`, `volume` (the receiver's own, which Beam
+then adopts) and `streams` (it plays a video that is still being converted). The
+wireless controls deliberately expose only what all receivers have in common.

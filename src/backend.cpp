@@ -25,7 +25,7 @@
 #include <utility>
 
 static QString needsCopy(const QueueItem &item) {
-  return Backend::tr("%1 is not in a format Chromecast can play. Beam is "
+  return Backend::tr("%1 is not in a format the receiver can play. Beam is "
                      "preparing a copy; play it again when the playlist shows "
                      "it is ready.")
       .arg(item.displayTitle());
@@ -99,7 +99,7 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
   connect(&m_prep, &CastPrep::progressed, this, &Backend::castProgressChanged);
   connect(&m_prep, &CastPrep::failed, this,
           [this](const QString &title, const QString &message) {
-            fail(tr("Could not prepare %1 for Chromecast: %2")
+            fail(tr("Could not prepare %1 for the receiver: %2")
                      .arg(title, message));
             if (!m_released)
               return;
@@ -121,6 +121,12 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
   connect(&m_cast, &OutputDriver::stateChanged, this, [this] {
     if (localOutput())
       return;
+    // A TV has a volume of its own, and Beam's would be loud on it. Beam shows
+    // the TV's, and leaves it alone until the operator changes it.
+    if (m_cast.volume() >= 0 && m_ownVolume < 0)
+      m_ownVolume = std::exchange(m_volume, m_cast.volume());
+    else if (!m_cast.ready() && m_ownVolume >= 0)
+      m_volume = std::exchange(m_ownVolume, -1);
     if (!m_cast.active()) {
       m_media = false;
       m_pendingId.clear();
@@ -307,9 +313,11 @@ void Backend::restoreSession() {
     for (const auto &p : o["files"].toArray())
       items << QJsonObject{{"path", p.toString()}};
   m_queue.load(items);
-  m_outputMode =
-      o["outputMode"].toString() == "chromecast" ? "chromecast" : "local";
+  const QString mode = o["outputMode"].toString();
+  if (mode == "chromecast" || mode == "dlna")
+    m_cast.setProtocol(m_outputMode = mode);
   m_receiver = o["receiver"].toString();
+  m_dlnaReceiver = o["dlnaReceiver"].toString();
   m_placeholder = o["placeholder"].toString();
   m_screen = o["screen"].toString();
   m_volume = qBound(0, o["volume"].toInt(80), 100);
@@ -486,7 +494,8 @@ void Backend::writeSession() {
                       {"screen", m_screen},
                       {"outputMode", m_outputMode},
                       {"receiver", m_receiver},
-                      {"volume", m_volume},
+                      {"dlnaReceiver", m_dlnaReceiver},
+                      {"volume", m_ownVolume < 0 ? m_volume : m_ownVolume},
                       {"continuous", m_continuous},
                       {"repeat", m_repeat},
                       {"audioDevice", m_audioDevice},
@@ -530,12 +539,17 @@ void Backend::edited() {
   emit changed();
 }
 void Backend::setOutputMode(const QString &mode) {
-  if ((mode != "local" && mode != "chromecast") || projecting() ||
-      discovering() || mode == m_outputMode)
+  if ((mode != "local" && mode != "chromecast" && mode != "dlna") ||
+      projecting() || discovering() || mode == m_outputMode)
     return;
   setPreviewEnabled(false);
   dismissIdentify();
   m_outputMode = mode;
+  if (!localOutput() && mode != m_cast.protocol()) {
+    m_cast.setProtocol(mode);
+    m_receivers.clear();
+    emit receiversChanged();
+  }
   m_error.clear();
   save();
   resumePreparation();
@@ -546,7 +560,7 @@ void Backend::setReceiver(const QString &id) {
     return;
   for (const auto &device : m_receivers) {
     if (device.toMap()["id"].toString() == id) {
-      m_receiver = id;
+      (m_outputMode == "dlna" ? m_dlnaReceiver : m_receiver) = id;
       save();
       emit receiversChanged();
       emit changed();
@@ -628,12 +642,12 @@ void Backend::project() {
   if (!localOutput()) {
     if (discovering())
       return;
-    if (m_receiver.isEmpty()) {
-      fail(tr("Search for and choose a Chromecast receiver first."));
+    if (receiver().isEmpty()) {
+      fail(tr("Search for and choose a receiver first."));
       return;
     }
     m_error.clear();
-    m_cast.open(m_receiver);
+    m_cast.open(receiver());
     return;
   }
   if (!m_headless && !m_screens.contains(m_screen)) {
@@ -744,8 +758,8 @@ void Backend::play(int i, bool paused) {
              .arg(mediaPath(i)));
     return;
   }
-  if (!localOutput() && (discovering() || m_receiver.isEmpty())) {
-    fail(tr("Search for and choose a Chromecast receiver first."));
+  if (!localOutput() && (discovering() || receiver().isEmpty())) {
+    fail(tr("Search for and choose a receiver first."));
     return;
   }
   QString castPath = mediaPath(i);
@@ -772,6 +786,12 @@ void Backend::play(int i, bool paused) {
       project();
     if (!projecting()) // It must not start by itself once a display returns.
       m_pendingId.clear();
+    return;
+  }
+  if (stream && !m_cast.streams()) {
+    const auto item = m_queue.items[i];
+    m_prep.enqueue(item);
+    fail(needsCopy(item));
     return;
   }
   if (!stream || m_awaitedId != mediaId(i))
@@ -818,6 +838,7 @@ void Backend::castMedia(const QString &path, double start, bool paused) {
                {"path", path},
                {"title", m_liveItem.displayTitle()},
                {"start", start},
+               {"duration", qMax(0., m_liveItem.duration)},
                {"paused", paused}});
 }
 // Puts m_liveItem on the audience's display, from its start.

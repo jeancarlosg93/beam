@@ -30,7 +30,7 @@ Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, 
 - Save as `.beam`, or import and export M3U and M3U8. Relink files that moved.
 - Your playlist is still there the next time you open Beam. Playlists of hundreds of videos stay quick.
 
-**Play to a Chromecast**
+**Play to a Chromecast, a Fire TV or a DLNA TV**
 - Send the playlist to a receiver on your network and control it from the same window.
 - Videos the receiver cannot play are converted, on the GPU where possible: ahead of time, or while they play if your computer is fast enough. Your originals are never changed.
 
@@ -64,7 +64,12 @@ update-desktop-database ~/.local/share/applications; update-mime-database ~/.loc
 # Omarchy's firewall blocks that until you open the port
 sudo pacman -S python-pychromecast
 sudo ufw allow 45000/tcp comment 'Beam Chromecast'
+
+# Play to a Fire TV or a DLNA TV, whose answers to the search are blocked too
+sudo ufw allow 45000 comment 'Beam DLNA'
 ```
+
+A Fire TV also needs a DLNA receiver app; [the guide](docs/guide.md#fire-tv-and-dlna-tvs) says how to set it up.
 
 ### Other ways
 
@@ -128,8 +133,8 @@ Try it with your screen, speakers or Chromecast before people arrive.
 ## Good to know
 
 - Beam plays local files; web addresses are not supported.
-- Blackout, standby images, speed, track choice and aspect work on connected displays, not on Chromecast.
-- The automated tests use a headless player, a virtual display and a simulated Chromecast. A real Chromecast was last tried in December 2026.
+- Blackout, standby images, speed, track choice and aspect work on connected displays, not on wireless receivers.
+- The automated tests use a headless player, a virtual display and simulated receivers. A real Chromecast was last tried in December 2026. DLNA was tried then with Kodi on a real Chromecast with Google TV, and with simulated TVs. **No Fire TV and no TV with DLNA of its own has been tried yet.**
 - Beam speaks the language you pick in Omarchy: English, Arabic, Chinese (Simplified and Traditional), Danish, Dutch, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Portugal and Brazil), Russian, Spanish, Turkish, Ukrainian or Vietnamese. Any other shows English. Does something read wrong in yours? [Corrections](docs/guide.md#translations) are welcome.
 
 The [guide](docs/guide.md) explains every setting, the command line, the files Beam keeps, and how to build, test and package it. Found a problem? [Open an issue](https://github.com/jeancarlosg93/beam/issues).
