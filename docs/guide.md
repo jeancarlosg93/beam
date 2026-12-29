@@ -85,12 +85,22 @@ Arch installations do not need a separate helper file.
 Discovery uses mDNS (UDP 5353). When a video is explicitly played, Beam opens an
 HTTP server on an on-link LAN interface when available, on TCP port 45000
 (`BEAM_CAST_PORT` selects another port). Local HTTP replies bypass overlapping VPN
-routes without changing system routing. The firewall must permit the receiver to reach that port; guest Wi-Fi/client
-isolation can prevent this. Only the current video is accessible through a random
+routes without changing system routing. The firewall must permit the receiver to reach that port; Omarchy's does
+not until you open it:
+
+```sh
+sudo ufw allow 45000/tcp comment 'Beam Chromecast'
+```
+
+Beam listens there only while connected to a receiver. To let in nothing but the
+receiver, name its address, which then has to stay the same:
+`sudo ufw allow proto tcp from 192.168.1.30 to any port 45000`. If the receiver
+never comes for a video, Beam says so and shows the command. Guest Wi-Fi/client
+isolation can prevent it too. Only the current video is accessible through a random
 URL; no directory or private cue is published. Stop, switching videos and
 Disconnect revoke the URL. Active responses already being read may finish.
 
-Beam never transcodes during playback. MP4 files with H.264 (8-bit 4:2:0, up to
+MP4 files with H.264 (8-bit 4:2:0, up to
 1080p) and AAC/MP3 audio, and WebM with VP8 and Opus/Vorbis, are sent unchanged.
 Anything else is marked **Needs preparing for Chromecast** in the playlist.
 **Prepare** on that row (or **Prepare all** in the playlist header) makes a
@@ -104,11 +114,26 @@ stopped anyway, unfinished items are queued again the next time it starts with
 wireless output selected, never on a connected display (a
 copy that was cut off starts over). Nothing has to play first: compatible streams are copied, and only what the
 receiver cannot decode is re-encoded — with the GPU through VAAPI when available
-(several times real time), otherwise with libx264. Playing an unprepared file
-starts preparing it instead of casting. Copies live in `~/.cache/beam/chromecast`
+(several times real time), otherwise with libx264. Copies live in `~/.cache/beam/chromecast`
 (`BEAM_CAST_CACHE` overrides; `BEAM_CAST_ENCODER=software` skips VAAPI), keyed by
 the original's path, size and modification time; originals are never modified.
 Delete that folder to reclaim space. Embedded subtitles are not carried over.
+
+An unprepared file can also be played at once. Beam converts it ahead of anything
+else (a copy being made at that moment starts over afterwards) and starts casting
+when the first 10 seconds or so are done; what is on air stays on until then,
+unless it is itself playing while converting. The row says **Playing while
+converting**. There is no seeking until the whole video is converted; the first
+seek after that reloads it from the finished copy, which takes a moment. **Cancel**
+is not offered. The same conversion also writes the normal copy, so
+the next time it plays like any prepared file; meanwhile the cache needs room
+for it twice. If 10 seconds take longer than 8 to convert, Beam
+does not risk a picture that stops: it asks you to play the video again once its
+copy is ready. If the conversion fails during playback, the video ends early, where
+it stopped. A cue that
+starts later than the beginning needs its copy first, and **Auto next** still
+passes over files without one. For a screening, prepare ahead.
+
 Loading and seeking may take time. Embedded track selection, aspect/crop, speed,
 blackout, standby images, monitor identification and confidence preview are local
 output features and are hidden or ignored in wireless mode. Chromecast selects
@@ -117,9 +142,10 @@ cannot guarantee is black. Disconnect stops Beam's current media when the receiv
 is reachable. Network loss cannot guarantee the remote picture stops immediately.
 
 Automated coverage uses a simulated receiver and real local HTTP range requests.
-A test with a real receiver in October 2026 also verified playback, pause, seek while
-paused, next-cue start position, resume, stop and replay; versions since 0.3.0 have
-only met the simulated one. Check picture,
+Tests with a real Chromecast in December 2026 also verified playing while converting,
+pause and resume, seeking while playing and paused, playing to the end, the finished
+copy, a conversion that stops halfway, and the message for a blocked port. Starting a
+cue later than its beginning was last tried in October 2026. Check picture,
 audio and reconnect behavior with the intended receiver before use in a screening.
 
 ## Media controls and shortcuts

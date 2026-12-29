@@ -44,6 +44,7 @@ class Backend : public QObject {
   Q_PROPERTY(bool ready READ ready NOTIFY changed)
   Q_PROPERTY(double position READ position NOTIFY positionChanged)
   Q_PROPERTY(double duration READ duration NOTIFY changed)
+  Q_PROPERTY(bool seekable READ seekable NOTIFY changed)
   Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY changed)
   Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY changed)
   Q_PROPERTY(bool volumeFixed READ volumeFixed NOTIFY changed)
@@ -173,6 +174,8 @@ public:
   Q_INVOKABLE void next();
   Q_INVOKABLE void previous();
   Q_INVOKABLE void seek(double seconds);
+  // Not while the receiver plays what has no whole copy yet.
+  bool seekable() const;
   // Steps add up, however fast they come.
   Q_INVOKABLE void seekBy(double seconds) { seek(m_position + seconds); }
   Q_INVOKABLE void move(int from, int to);
@@ -230,6 +233,9 @@ private:
   void checkPlayer();
   void restoreSession();
   void standby();
+  void castMedia(const QString &path, double start, bool paused);
+  void leaveStream();
+  void forgetAwaited();
   void save();
   void writeSession();
   void edited();
@@ -253,6 +259,11 @@ private:
   bool m_prepBatch = false, m_released = false, m_previewOnReclaim = false;
   QString m_outputMode = "local", m_receiver, m_remoteState, m_remoteId;
   int m_remoteSequence = 0;
+  // An unprepared item plays once its stream has a head start. Until then what
+  // the audience sees stays as it is.
+  QString m_awaitedId;
+  bool m_awaitedPaused = false;
+  bool m_streaming = false; // The receiver plays CastPrep's stream.
   QVariantList m_receivers;
   MediaQueue m_queue;
   QueueItem m_liveItem;

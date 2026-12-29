@@ -24,6 +24,12 @@
 #include <cmath>
 #include <utility>
 
+static QString needsCopy(const QueueItem &item) {
+  return Backend::tr("%1 is not in a format Chromecast can play. Beam is "
+                     "preparing a copy; play it again when the playlist shows "
+                     "it is ready.")
+      .arg(item.displayTitle());
+}
 Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
     : QObject(parent), m_queue(this), m_stateFile(stateFile),
       m_headless(headless) {
@@ -68,6 +74,27 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
     m_queue.touch(i);
     if (i == m_cue)
       emit cueChanged();
+    if (id == m_awaitedId || (m_streaming && id == m_liveItem.id))
+      emit changed(); // It may be sought now.
+  });
+  // Later, not amid the preparation's own bookkeeping.
+  connect(&m_prep, &CastPrep::updated, this, [this] {
+    if (m_awaitedId.isEmpty())
+      return;
+    const int i = m_queue.find(m_awaitedId);
+    const QString state = m_prep.state(m_awaitedId);
+    if (i >= 0 && (state == "streaming" || m_prep.prepared(m_queue.items[i])))
+      play(i, m_awaitedPaused);
+    else if (i < 0 || (state != "queued" && state != "preparing")) {
+      m_awaitedId.clear(); // Cancelled, or it failed.
+      emit changed();
+    }
+  }, Qt::QueuedConnection);
+  connect(&m_prep, &CastPrep::streamTooSlow, this, [this](const QString &id) {
+    if (id != m_awaitedId)
+      return;
+    m_awaitedId.clear();
+    fail(needsCopy(m_queue.items.value(m_queue.find(id))));
   });
   connect(&m_prep, &CastPrep::progressed, this, &Backend::castProgressChanged);
   connect(&m_prep, &CastPrep::failed, this,
@@ -97,6 +124,8 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
     if (!m_cast.active()) {
       m_media = false;
       m_pendingId.clear();
+      forgetAwaited();
+      leaveStream();
       m_position = m_duration = 0;
       m_seekTarget = -1;
       m_remoteState.clear();
@@ -114,9 +143,15 @@ Backend::Backend(const QString &stateFile, bool headless, QObject *parent)
       return;
     const auto state = o["state"].toString();
     m_remoteState = state;
-    m_duration = o["duration"].toDouble();
+    // A stream's own length grows with it.
+    m_duration = m_streaming && m_liveItem.duration > 0
+                     ? m_liveItem.duration
+                     : o["duration"].toDouble();
     if (state == "finished") {
-      advance();
+      if (m_awaitedId.isEmpty())
+        advance();
+      else
+        standby(); // What comes next was chosen and is on its way.
     } else if (state == "stopped" || state == "error")
       standby();
     else {
@@ -384,7 +419,8 @@ QString Backend::outputState() const {
     return tr("Connecting…");
   if (!localOutput()) {
     if (!m_media)
-      return tr("Connected · No video");
+      return m_awaitedId.isEmpty() ? tr("Connected · No video")
+                                   : tr("Loading video…");
     if (m_remoteState == "loading" || m_remoteState == "BUFFERING")
       return tr("Loading video…");
   }
@@ -647,7 +683,9 @@ void Backend::project() {
 void Backend::endProjection() {
   if (!localOutput()) {
     m_pendingId.clear();
+    forgetAwaited();
     m_cast.close();
+    leaveStream();
     m_media = false;
     m_position = m_duration = 0;
     m_seekTarget = -1;
@@ -685,6 +723,14 @@ void Backend::endProjection() {
   emit positionChanged();
   emit changed();
 }
+void Backend::leaveStream() {
+  if (std::exchange(m_streaming, false))
+    m_prep.endStream();
+}
+void Backend::forgetAwaited() {
+  if (!std::exchange(m_awaitedId, QString()).isEmpty())
+    m_prep.endStream();
+}
 void Backend::play(int i, bool paused) {
   if (m_released)
     return;
@@ -703,17 +749,21 @@ void Backend::play(int i, bool paused) {
     return;
   }
   QString castPath = mediaPath(i);
+  bool stream = false;
   if (!localOutput() && !m_queue.items[i].castCompatible()) {
-    // Never transcode live: the receiver gets a prepared copy or nothing.
     const auto &item = m_queue.items[i];
-    if (!m_prep.prepared(item)) {
+    if (m_prep.prepared(item)) {
+      castPath = m_prep.output(item);
+    } else if (item.start > 0) {
+      // A stream is made from the beginning; its middle needs the whole copy.
+      if (m_awaitedId == item.id)
+        forgetAwaited(); // Its start was moved while it was on its way.
       m_prep.enqueue(item);
-      fail(tr("%1 is not in a format Chromecast can play. Beam is preparing a "
-              "copy; play it again when the playlist shows it is ready.")
-               .arg(item.displayTitle()));
+      fail(needsCopy(item));
       return;
+    } else {
+      stream = true;
     }
-    castPath = m_prep.output(item);
   }
   if (!ready()) {
     m_pendingId = mediaId(i);
@@ -724,6 +774,26 @@ void Backend::play(int i, bool paused) {
       m_pendingId.clear();
     return;
   }
+  if (!stream || m_awaitedId != mediaId(i))
+    forgetAwaited();
+  if (stream) {
+    // Copied: leaving the present stream reports news about the playlist.
+    const auto item = m_queue.items[i];
+    if (m_streaming && !(m_liveItem.id == item.id &&
+                         m_prep.state(item.id) == "streaming"))
+      standby(); // There is one stream at a time.
+    m_awaitedId = item.id;
+    m_awaitedPaused = paused;
+    castPath = m_prep.stream(item);
+    if (castPath.isEmpty()) {
+      emit changed();
+      return;
+    }
+    m_awaitedId.clear();
+  } else {
+    leaveStream();
+  }
+  m_streaming = stream;
   m_current = i;
   m_liveItem = m_queue.items[i];
   if (localOutput()) {
@@ -734,17 +804,21 @@ void Backend::play(int i, bool paused) {
   m_paused = m_desiredPaused = paused;
   m_position = m_duration = 0;
   m_seekTarget = -1;
+  castMedia(castPath, m_liveItem.start, paused);
+  emit positionChanged();
+  emit changed();
+}
+// Has the receiver open this file, which is m_liveItem or a copy of it.
+void Backend::castMedia(const QString &path, double start, bool paused) {
   m_remoteState = "loading";
   m_remoteId = m_liveItem.id + ":" + QString::number(++m_remoteSequence);
   applyAudio();
   m_cast.send({{"op", "play"},
                {"id", m_remoteId},
-               {"path", castPath},
+               {"path", path},
                {"title", m_liveItem.displayTitle()},
-               {"start", m_liveItem.start},
+               {"start", start},
                {"paused", paused}});
-  emit positionChanged();
-  emit changed();
 }
 // Puts m_liveItem on the audience's display, from its start.
 void Backend::startLive(bool paused) {
@@ -827,6 +901,7 @@ void Backend::standby() {
   if (!localOutput()) {
     if (ready())
       m_cast.send({{"op", "stop"}});
+    leaveStream();
     m_remoteState.clear();
     applyAudio();
     emit changed();
@@ -846,6 +921,7 @@ void Backend::standby() {
 }
 void Backend::stop() {
   m_pendingId.clear();
+  forgetAwaited();
   standby();
 }
 void Backend::togglePause() {
@@ -929,15 +1005,23 @@ void Backend::advance(const QString &problem) {
   else if (!skipped.isEmpty())
     fail(tr("Skipped, because it cannot be played: %1").arg(skipped.join(", ")));
 }
+bool Backend::seekable() const {
+  return !m_streaming || m_prep.prepared(m_liveItem);
+}
 void Backend::seek(double s) {
   // Until the item is open it has no position, only the start it was given.
-  if (!m_media || (localOutput() ? !m_loaded : m_remoteState == "loading"))
+  if (!m_media || !seekable() || (localOutput() ? !m_loaded : m_remoteState == "loading"))
     return;
   // Some files never state a duration; they can still be moved through.
   const double target = m_duration > 0 ? qBound(0., s, m_duration) : qMax(0., s);
   if (localOutput())
     command({"seek", target, "absolute+exact"}, "seek");
-  else
+  else if (m_streaming) {
+    // A receiver takes a stream for live even once it is whole, and lands
+    // elsewhere than it is told. From here on it plays the copy.
+    castMedia(m_prep.output(m_liveItem), target, m_desiredPaused);
+    leaveStream();
+  } else
     m_cast.send({{"op", "seek"},
                  {"position", target},
                  {"paused", m_desiredPaused}});
@@ -945,6 +1029,8 @@ void Backend::seek(double s) {
   m_seekAge.start();
   emit positionChanged();
   emit seeked(target);
+  if (!localOutput())
+    emit changed();
 }
 void Backend::applyAudio() {
   const int override = m_media && m_current >= 0 ? m_liveItem.volume : -1;
@@ -1139,7 +1225,9 @@ void Backend::prepareAllForCast() {
   preparationChanged();
 }
 void Backend::cancelCastPrep(int index) {
-  if (index >= 0 && index < count())
+  // What the audience is watching is not cut short.
+  if (index >= 0 && index < count() &&
+      m_prep.state(m_queue.items[index].id) != "streaming")
     m_prep.cancel(m_queue.items[index].id);
 }
 void Backend::relinkCue(const QUrl &url) {

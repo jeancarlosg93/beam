@@ -32,7 +32,7 @@ Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, 
 
 **Play to a Chromecast**
 - Send the playlist to a receiver on your network and control it from the same window.
-- Videos the receiver cannot play are converted ahead of time, on the GPU where possible. Your originals are never changed.
+- Videos the receiver cannot play are converted, on the GPU where possible: ahead of time, or while they play if your computer is fast enough. Your originals are never changed.
 
 **Made for the live moment**
 - If the player crashes, Beam opens it again at the same position, paused or blacked out as it was.
@@ -60,8 +60,10 @@ Two optional extras:
 # Offer Beam for videos and playlists in the file manager
 update-desktop-database ~/.local/share/applications; update-mime-database ~/.local/share/mime
 
-# Play to a Chromecast
+# Play to a Chromecast, which fetches the video from your computer:
+# Omarchy's firewall blocks that until you open the port
 sudo pacman -S python-pychromecast
+sudo ufw allow 45000/tcp comment 'Beam Chromecast'
 ```
 
 ### Other ways
@@ -127,7 +129,7 @@ Try it with your screen, speakers or Chromecast before people arrive.
 
 - Beam plays local files; web addresses are not supported.
 - Blackout, standby images, speed, track choice and aspect work on connected displays, not on Chromecast.
-- The automated tests use a headless player, a virtual display and a simulated Chromecast. A real receiver was last tried with an earlier version, in October 2026.
+- The automated tests use a headless player, a virtual display and a simulated Chromecast. A real Chromecast was last tried in December 2026.
 - Beam speaks the language you pick in Omarchy: English, Arabic, Chinese (Simplified and Traditional), Danish, Dutch, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Portugal and Brazil), Russian, Spanish, Turkish, Ukrainian or Vietnamese. Any other shows English. Does something read wrong in yours? [Corrections](docs/guide.md#translations) are welcome.
 
 The [guide](docs/guide.md) explains every setting, the command line, the files Beam keeps, and how to build, test and package it. Found a problem? [Open an issue](https://github.com/jeancarlosg93/beam/issues).

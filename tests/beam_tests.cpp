@@ -56,6 +56,59 @@ private:
     return QDBusObjectPath(request);
   }
 };
+// A Chromecast that is simulated, a cache of its own, and an ffmpeg held to a
+// known speed: long enough to look at a video that plays while it is converted.
+struct StreamFixture {
+  static constexpr int kLength = 48;
+  const QTemporaryDir &dir;
+  QTemporaryDir work;
+  QHash<QByteArray, QByteArray> before;
+  explicit StreamFixture(const QTemporaryDir &d) : dir(d) {
+    QFile ffmpeg(work.filePath("ffmpeg"));
+    if (ffmpeg.open(QIODevice::WriteOnly))
+      ffmpeg.write("#!/bin/sh\nexec " +
+                   QStandardPaths::findExecutable("ffmpeg").toUtf8() +
+                   " -readrate 8 \"$@\"\n");
+    ffmpeg.setPermissions(ffmpeg.permissions() | QFile::ExeOwner);
+    set("PATH", work.path().toUtf8() + ":" + qgetenv("PATH"));
+    set("BEAM_CAST_PYTHON", QFINDTESTDATA("fake_cast.py").toUtf8());
+    set("BEAM_CAST_CACHE", work.filePath("cache").toUtf8());
+    set("BEAM_CAST_ENCODER", "software");
+  }
+  ~StreamFixture() {
+    for (auto i = before.cbegin(); i != before.cend(); ++i) {
+      if (i.value().isNull()) qunsetenv(i.key());
+      else qputenv(i.key(), i.value());
+    }
+  }
+  void set(const QByteArray &name, const QByteArray &value) {
+    before.insert(name, qgetenv(name));
+    qputenv(name, value);
+  }
+  // 4:4:4, which a Chromecast cannot decode.
+  bool make(const QString &name) const {
+    QProcess ff;
+    ff.start("/usr/bin/env", {"PATH=" + QString::fromUtf8(before["PATH"]), "ffmpeg", "-v", "error",
+                              "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24", "-f", "lavfi",
+                              "-i", "sine", "-t", QString::number(kLength), "-c:v", "libx264",
+                              "-preset", "ultrafast", "-pix_fmt", "yuv444p", "-c:a", "aac", "-y",
+                              dir.filePath(name)});
+    return ff.waitForFinished(20000) && ff.exitCode() == 0;
+  }
+  static QByteArray read(const QString &path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+  }
+  static QString sent(const QSignalSpy &remote) {
+    for (const auto &s : remote)
+      if (const auto o = s[0].value<QJsonObject>(); o.contains("path"))
+        return o["path"].toString();
+    return {};
+  }
+  QStringList leftovers() const {
+    return QDir(work.filePath("cache")).entryList({"*.part", "*.stream"}, QDir::Files | QDir::Dirs);
+  }
+};
 class BeamTests : public QObject {
   Q_OBJECT
   QTemporaryDir dir;
@@ -284,11 +337,13 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
     b.setReceiver("test-receiver");
     QSignalSpy remote(&b.m_cast, &OutputDriver::status);
-    // Playing an unprepared file never transcodes live: it starts preparing.
+    // Started later than its beginning, an unprepared file needs its copy first.
+    b.m_queue.items[1].start = 1;
     b.play(1);
     QVERIFY(!b.error().isEmpty());
     QVERIFY(!b.mediaActive());
     QVERIFY(status(1) == "preparing" || status(1) == "queued");
+    b.m_queue.items[1].start = 0;
     b.prepareAllForCast();
     QTRY_VERIFY_WITH_TIMEOUT(status(1) == "ready" && status(2) == "ready", 60000);
     QCOMPARE(status(0), QString("ok"));
@@ -316,6 +371,173 @@ private slots:
     b.play(0);
     QTRY_COMPARE_WITH_TIMEOUT(sentPath(), castVideo, 3000);
     QVERIFY(b.error().isEmpty());
+  }
+  void chromecastPlaysWhileConverting() {
+    StreamFixture f(dir);
+    QVERIFY(f.make("First.mkv") && f.make("Second.mkv"));
+    Backend b(dir.filePath("cast-stream.json"), true);
+    b.addFiles({QUrl::fromLocalFile(dir.filePath("First.mkv")),
+                QUrl::fromLocalFile(dir.filePath("Second.mkv"))});
+    const auto status = [&](int i) {
+      return b.playlist()[i].toMap()["castStatus"].toString();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(status(0) == "needed" && status(1) == "needed", 10000);
+    b.setOutputMode("chromecast");
+    b.discoverReceivers();
+    QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
+    b.setReceiver("test-receiver");
+    QSignalSpy remote(&b.m_cast, &OutputDriver::status);
+
+    // A copy already being made gives way, and starts over afterwards.
+    b.prepareForCast(1);
+    QTRY_COMPARE(status(1), QString("preparing"));
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready(), 5000);
+    QVERIFY(!b.mediaActive());
+    QCOMPARE(b.outputState(), QString("Loading video…"));
+    QTRY_VERIFY_WITH_TIMEOUT(b.mediaActive(), 8000);
+    QVERIFY(b.error().isEmpty());
+    QCOMPARE(status(0), QString("streaming"));
+    QCOMPARE(status(1), QString("queued"));
+    QTRY_VERIFY(!f.sent(remote).isEmpty());
+    const QString playlist = f.sent(remote);
+    QVERIFY(playlist.endsWith(".stream/index.m3u8"));
+    QVERIFY(!f.read(playlist).contains("ENDLIST"));
+    // The whole video's length, not what the receiver has seen of it.
+    QTRY_VERIFY(qAbs(b.duration() - StreamFixture::kLength) < 1);
+
+    // No seeking, and no cancelling, while the audience watches it.
+    QVERIFY(!b.seekable());
+    const double before = b.position();
+    b.seek(30);
+    QCOMPARE(b.position(), before);
+    b.cancelCastPrep(0);
+    QCOMPARE(status(0), QString("streaming"));
+
+    // Stopped and started again, it goes on at once.
+    b.stop();
+    QCOMPARE(status(0), QString("preparing"));
+    b.play(0);
+    QVERIFY(b.mediaActive());
+    QCOMPARE(status(0), QString("streaming"));
+
+    // Converted: it can be sought, and the copy is there for the next time.
+    QTRY_COMPARE_WITH_TIMEOUT(status(0), QString("ready"), 15000);
+    QVERIFY(b.mediaActive() && b.seekable());
+    QVERIFY(f.read(playlist).contains("ENDLIST"));
+    QTRY_COMPARE(b.m_remoteState, QString("PLAYING"));
+    // The receiver cannot be trusted to seek in a stream: it gets the copy.
+    const QString copy = b.m_prep.output(b.m_queue.items[0]);
+    remote.clear();
+    b.seek(30);
+    QCOMPARE(b.position(), 30.);
+    QTRY_COMPARE(f.sent(remote), copy);
+    QCOMPARE(remote.last()[0].value<QJsonObject>()["position"].toDouble(), 30.);
+    QTRY_COMPARE(b.m_remoteState, QString("PLAYING"));
+    QCOMPARE(b.position(), 30.);
+    QVERIFY(!QFileInfo::exists(QFileInfo(playlist).path()));
+    remote.clear();
+    b.seek(40); // An ordinary seek from now on.
+    QTRY_COMPARE(remote.size(), 1);
+    QCOMPARE(remote[0][0].value<QJsonObject>()["position"].toDouble(), 40.);
+    QVERIFY(f.sent(remote).isEmpty());
+    b.stop();
+    remote.clear();
+    b.play(0);
+    QVERIFY(b.mediaActive());
+    QTRY_COMPARE(f.sent(remote), copy);
+    QTRY_COMPARE_WITH_TIMEOUT(status(1), QString("ready"), 15000);
+    QVERIFY(b.error().isEmpty());
+    QCOMPARE(f.leftovers(), QStringList());
+  }
+  void chromecastStreamInterrupted() {
+    StreamFixture f(dir);
+    QVERIFY(f.make("Third.mkv"));
+    Backend b(dir.filePath("cast-cut.json"), true);
+    b.addFiles({QUrl::fromLocalFile(dir.filePath("Third.mkv")),
+                QUrl::fromLocalFile(castVideo)});
+    const auto status = [&] {
+      return b.playlist()[0].toMap()["castStatus"].toString();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(status() == "needed" &&
+                                 b.playlist()[1].toMap()["castStatus"] == "ok",
+                             10000);
+    b.setOutputMode("chromecast");
+    b.discoverReceivers();
+    QTRY_VERIFY_WITH_TIMEOUT(!b.discovering(), 3000);
+    b.setReceiver("test-receiver");
+    b.project();
+    QTRY_VERIFY_WITH_TIMEOUT(b.ready(), 5000);
+    QSignalSpy remote(&b.m_cast, &OutputDriver::status);
+
+    // Stopped, or cancelled, before it began: it does not begin by itself.
+    b.play(0);
+    b.stop();
+    QVERIFY(b.m_awaitedId.isEmpty());
+    b.play(0);
+    b.cancelCastPrep(0);
+    QTRY_VERIFY(b.m_awaitedId.isEmpty());
+    QTRY_VERIFY(!b.m_prep.busy());
+    QCOMPARE(status(), QString("needed"));
+    QCOMPARE(f.leftovers(), QStringList());
+
+    // What is on stays on until the stream is ready; another choice replaces it.
+    b.play(1);
+    b.play(0);
+    QVERIFY(b.mediaActive() && b.m_current == 1);
+    b.play(1);
+    QTRY_VERIFY_WITH_TIMEOUT(b.m_prep.progress() > 0.4, 10000);
+    QCOMPARE(b.m_current, 1);
+    QCOMPARE(status(), QString("preparing"));
+    b.cancelCastPrep(0);
+    QTRY_COMPARE(status(), QString("needed"));
+    b.stop();
+
+    // Its start is moved while it is on its way: it needs the whole copy now.
+    b.play(0);
+    b.m_queue.items[0].start = 20;
+    QTRY_VERIFY_WITH_TIMEOUT(!b.error().isEmpty(), 8000);
+    QVERIFY(!b.mediaActive() && b.m_awaitedId.isEmpty());
+    QCOMPARE(status(), QString("preparing"));
+    b.m_queue.items[0].start = 0;
+    b.dismissError();
+    b.cancelCastPrep(0);
+    QTRY_COMPARE(status(), QString("needed"));
+
+    // Too slow to play meanwhile: the operator is told, and the copy is made.
+    b.m_prep.m_streamDeadline.setInterval(50);
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(!b.error().isEmpty(), 3000);
+    QVERIFY(!b.mediaActive() && b.m_awaitedId.isEmpty());
+    QCOMPARE(status(), QString("preparing"));
+    b.dismissError();
+    b.play(0); // Asking again changes nothing.
+    QVERIFY(!b.error().isEmpty() && b.m_awaitedId.isEmpty());
+    b.dismissError();
+    b.cancelCastPrep(0);
+    QTRY_COMPARE(status(), QString("needed"));
+    b.m_prep.m_streamDeadline.setInterval(8000);
+
+    // The conversion dies while on air: the stream gets an end, not a stall.
+    remote.clear();
+    b.play(0);
+    QTRY_VERIFY_WITH_TIMEOUT(b.mediaActive(), 8000);
+    QTRY_VERIFY(!f.sent(remote).isEmpty());
+    const QString playlist = f.sent(remote);
+    b.m_prep.m_ffmpeg.kill();
+    QTRY_COMPARE(status(), QString("failed"));
+    QVERIFY(b.mediaActive() && !b.seekable()); // There is no whole copy.
+    QVERIFY(f.read(playlist).contains("ENDLIST"));
+    // Played again, it is converted again.
+    b.dismissError();
+    b.play(0);
+    QVERIFY(!b.mediaActive());
+    QTRY_VERIFY_WITH_TIMEOUT(b.mediaActive(), 8000);
+    QCOMPARE(status(), QString("streaming"));
+    // Ending projection leaves the copy to be finished and nothing else.
+    b.endProjection();
+    QTRY_COMPARE_WITH_TIMEOUT(status(), QString("ready"), 15000);
+    QCOMPARE(f.leftovers(), QStringList());
   }
   void chromecastFixedVolumeSendsNothing() {
     const QByteArray original = qgetenv("BEAM_CAST_PYTHON");

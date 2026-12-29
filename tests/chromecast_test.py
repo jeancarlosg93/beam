@@ -64,9 +64,64 @@ class MediaTests(unittest.TestCase):
         for invalid in ("bytes=12-", "bytes=5-2", "bytes=-0", "bytes=1-2,4-5", "garbage"):
             self.assertEqual(self.request(Range=invalid)[0], 416)
 
+    def test_server_knows_whether_the_receiver_came(self):
+        self.assertFalse(self.server.reached)
+        self.request("/elsewhere")
+        self.assertFalse(self.server.reached)
+        self.request()
+        self.assertTrue(self.server.reached)
+        self.server.publish(str(self.path))
+        self.assertFalse(self.server.reached)
+
     def test_stopped_server_revokes_access(self):
         self.server.media = None
         self.assertEqual(self.request()[0], 404)
+
+
+class StreamTests(MediaTests):
+    """A video still being converted: a playlist that grows, and its segments."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = Path(self.temp.name) / "copy.stream"
+        self.folder.mkdir()
+        self.playlist = self.folder / "index.m3u8"
+        self.playlist.write_text("#EXTM3U\n")
+        (self.folder / "index0.ts").write_bytes(b"segment")
+        (self.folder / "notes.txt").write_bytes(b"private")
+        self.file_token = self.token
+        self.token = self.server.publish(str(self.playlist))
+        self.base = self.token.rpartition("/")[0]
+
+    # The parent's checks concern a single file.
+    test_only_played_token_accessible = test_ranges_and_head = None
+
+    def test_playlist_and_segments(self):
+        status, headers, data = self.request()
+        self.assertEqual((status, data), (200, b"#EXTM3U\n"))
+        self.assertEqual(headers["Content-Type"], "application/vnd.apple.mpegurl")
+        self.assertEqual(headers["Cache-Control"], "no-cache")
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")
+        self.playlist.write_text("#EXTM3U\n#EXT-X-ENDLIST\n")
+        self.assertIn(b"ENDLIST", self.request()[2])
+        status, headers, data = self.request(self.base + "/index0.ts")
+        self.assertEqual((status, headers["Content-Type"], data), (200, "video/mp2t", b"segment"))
+
+    def test_nothing_else_beside_the_playlist(self):
+        for path in (self.base, self.base + "/", self.base + "/notes.txt", self.base + "/index9.ts",
+                     self.base + "/../private%20video.mp4", self.base + "/../private video.mp4".replace(" ", "%20"),
+                     self.base + "/index0.ts?x", self.base + "/index0.ts%00", "/index0.ts", "/wrong/index0.ts",
+                     self.file_token, self.file_token + "/index0.ts"):
+            with self.subTest(path):
+                self.assertEqual(self.request(path)[0], 404)
+
+    def test_stopping_revokes_segments(self):
+        self.server.media = None
+        self.assertEqual(self.request(self.base + "/index0.ts")[0], 404)
+
+    def test_a_plain_file_has_no_segments(self):
+        token = self.server.publish(str(self.path))
+        self.assertEqual(self.request(token + "/index0.ts")[0], 404)
 
 
 class AddressTests(unittest.TestCase):
@@ -96,7 +151,7 @@ class SessionTests(unittest.TestCase):
         self.session = driver.CastSession(None, queue.Queue())
         self.session.item = "load-1"
         self.session.url = "http://local/secret"
-        self.session.server = SimpleNamespace(media=True)
+        self.session.server = SimpleNamespace(media=True, reached=True, server_address=("10.0.0.100", 45001))
 
     def status(self, state, url=None, reason=None):
         return SimpleNamespace(content_id=url or self.session.url, player_state=state,
@@ -210,6 +265,32 @@ class SessionTests(unittest.TestCase):
                 self.assertIsNone(self.session.server.media)
                 self.assertFalse(self.session.submitted)
                 self.assertEqual(self.session.loading, 0)
+
+    def test_blocked_receiver_is_told_from_a_rejected_video(self):
+        def failure(**state):
+            self.session.item, self.session.url = "load-1", "http://local/secret"
+            self.session.submitted = state.get("submitted", True)
+            self.session.server.reached = state.get("reached", False)
+            messages = []
+            with patch.object(driver, "emit") as emit, \
+                    patch.object(driver.shutil, "which", return_value=state.get("ufw")):
+                if state.get("status"):
+                    self.session.event("status", self.status("IDLE", reason="ERROR"))
+                else:
+                    self.session.event("load_result", ("load-1", False, {"type": "LOAD_FAILED"}))
+                messages = [call.kwargs["message"] for call in emit.call_args_list if call.args[0] == "error"]
+            self.assertEqual(len(messages), 1)
+            return messages[0]
+
+        self.session.cast = Mock()
+        for status in (False, True):
+            with self.subTest(status=status):
+                self.assertIn("sudo ufw allow 45001/tcp", failure(status=status, ufw="/usr/bin/ufw"))
+                self.assertIn("Allow incoming TCP port 45001.", failure(status=status))
+                # It came for the video, so the video is what it could not play.
+                self.assertNotIn("firewall", failure(status=status, reached=True, ufw="/usr/bin/ufw"))
+        # The receiver app never opened: it had nothing to fetch yet.
+        self.assertNotIn("firewall", failure(submitted=False, ufw="/usr/bin/ufw"))
 
     def test_connection_loss_does_not_resume_automatically(self):
         with self.assertRaises(ConnectionError):
@@ -336,6 +417,13 @@ class PlaybackTests(unittest.TestCase):
         kwargs = self.controller.play_media.call_args.kwargs
         self.assertEqual((kwargs["title"], kwargs["current_time"], kwargs["autoplay"]), ("Movie", 15, False))
         self.assertEqual(kwargs["stream_type"], "BUFFERED")
+
+    def test_stream_is_loaded_as_hls(self):
+        request = dict(op="play", id="load-1", path="/cache/copy.stream/index.m3u8")
+        self.session.command(request)
+        self.session.event("launched", ("load-1", request, True))
+        self.assertEqual(self.controller.play_media.call_args.args[1], "application/vnd.apple.mpegurl")
+        self.assertEqual(self.controller.play_media.call_args.kwargs["current_time"], 0)
 
     def test_failed_load_revokes_media_and_reports_error_for_current_item(self):
         for success, response in ((False, None), (True, {"type": "LOAD_FAILED"}),
