@@ -1,7 +1,8 @@
 """Beam's optional Cast driver. stdin/stdout: newline-delimited JSON.
 
-Only an explicitly played file is served, behind an unguessable URL. No directory
-listing, arbitrary paths, cue metadata, or controller screen is exposed.
+Only an explicitly played file is served, behind an unguessable URL. A video still
+being converted is an HLS playlist, served with its own segments and nothing else.
+No directory listing, arbitrary paths, cue metadata, or controller screen is exposed.
 """
 import errno
 import json
@@ -11,12 +12,24 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import socket
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import UUID
+
+
+HLS_TYPE = "application/vnd.apple.mpegurl"
+HLS_FILE = re.compile(r"index(\.m3u8|\d+\.ts)")
+
+
+def media_type(path):
+    # The system's table may know .ts as a translation file.
+    if path.endswith(".m3u8"):
+        return HLS_TYPE
+    return "video/mp2t" if path.endswith(".ts") else mimetypes.guess_type(path)[0]
 
 
 def emit(event, **values):
@@ -47,6 +60,7 @@ class MediaServer(ThreadingHTTPServer):
     def __init__(self, address, on_link=False, interface=None):
         super().__init__(address, MediaHandler, bind_and_activate=False)
         self.media = None
+        self.reached = False  # The receiver has asked for the published media.
         self.on_link = on_link
         try:
             if interface:
@@ -74,8 +88,24 @@ class MediaServer(ThreadingHTTPServer):
         with open(path, "rb"):
             pass
         token = "/" + secrets.token_urlsafe(32)
+        if path.endswith(".m3u8"):
+            token += "/index.m3u8"
+        self.reached = False
         self.media = (token, path)
         return token
+
+    def file(self, url):
+        """The file behind a URL, or None. Segments only beside their playlist."""
+        media = self.media
+        if not media:
+            return None
+        token, path = media
+        if url == token:
+            return path
+        folder, _, name = url.rpartition("/")
+        if path.endswith(".m3u8") and folder == token.rpartition("/")[0] and HLS_FILE.fullmatch(name):
+            return os.path.join(os.path.dirname(path), name)
+        return None
 
 
 class MediaHandler(BaseHTTPRequestHandler):
@@ -89,12 +119,18 @@ class MediaHandler(BaseHTTPRequestHandler):
         self.serve(True)
 
     def serve(self, body):
-        media = self.server.media
-        if not media or self.path != media[0]:
+        path = self.server.file(self.path)
+        if not path:
+            self.send_error(404)
+            return
+        self.server.reached = True
+        try:
+            source = open(path, "rb")
+        except OSError:
             self.send_error(404)
             return
         try:
-            with open(media[1], "rb") as source:
+            with source:
                 size = os.fstat(source.fileno()).st_size
                 start, end = 0, size - 1
                 partial = self.headers.get("Range")
@@ -115,7 +151,9 @@ class MediaHandler(BaseHTTPRequestHandler):
                         self.end_headers()
                         return
                 self.send_response(206 if partial else 200)
-                self.send_header("Content-Type", mimetypes.guess_type(media[1])[0] or "application/octet-stream")
+                self.send_header("Content-Type", media_type(path) or "application/octet-stream")
+                if path.endswith(".m3u8"):
+                    self.send_header("Cache-Control", "no-cache")  # It grows.
                 self.send_header("Content-Length", str(max(0, end - start + 1)))
                 self.send_header("Accept-Ranges", "bytes")
                 self.send_header("Access-Control-Allow-Origin", "*")
@@ -247,6 +285,16 @@ class CastSession:
         else:
             raise ValueError("Unknown output command")
 
+    def failure(self, message):
+        """The given message, unless the receiver never got as far as this computer."""
+        if not self.submitted or self.server.reached:
+            return message
+        port = self.server.server_address[1]
+        remedy = (f"In a terminal, run: sudo ufw allow {port}/tcp" if shutil.which("ufw")
+                  else f"Allow incoming TCP port {port}.")
+        return ("Chromecast could not reach this computer to fetch the video. "
+                f"A firewall is probably blocking it. {remedy}")
+
     def stop(self):
         url, submitted = self.url, self.submitted
         self.url = self.item = None
@@ -281,7 +329,7 @@ class CastSession:
             self.pending_launch = None
             self.submitted = True
             self.cast.media_controller.play_media(
-                self.url, mimetypes.guess_type(request["path"])[0] or "video/mp4",
+                self.url, media_type(request["path"]) or "video/mp4",
                 title=request.get("title", "Beam"), current_time=request.get("start", 0),
                 autoplay=not request.get("paused", False), stream_type="BUFFERED",
                 callback_function=lambda ok, response:
@@ -292,7 +340,8 @@ class CastSession:
             if item != self.item:
                 return
             if not success or (response or {}).get("type") in ("LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST"):
-                emit("error", message="Chromecast could not load this video. Check its format and network access.")
+                emit("error", message=self.failure(
+                    "Chromecast could not load this video. Check its format and network access."))
                 emit("status", id=self.item, state="error")
                 self.stop()
             return
@@ -314,7 +363,8 @@ class CastSession:
              position=value.adjusted_current_time or 0, duration=value.duration or 0)
         if state in ("finished", "stopped", "error"):
             if state == "error":
-                emit("error", message="The receiver rejected this video. Try an MP4 with H.264 video and AAC audio.")
+                emit("error", message=self.failure(
+                    "The receiver rejected this video. Try an MP4 with H.264 video and AAC audio."))
             self.item = self.url = None
             self.submitted = False
             self.server.media = None
@@ -377,7 +427,8 @@ def main():
                 session.event("launched", session.pending_launch)
             now = time.monotonic()
             if session.loading and now - session.loading > 20:
-                emit("error", message="Video loading timed out. Check the firewall and receiver format support.")
+                emit("error", message=session.failure(
+                    "Video loading timed out. Check the network and receiver format support."))
                 emit("status", id=session.item, state="error")
                 session.stop()
             if session.item and session.submitted and session.cast.media_controller.is_active and now - tick > 1:

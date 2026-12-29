@@ -100,7 +100,7 @@ public:
     // Without a window there would be no way to stop what the audience sees.
     bool canPlay() const { return b->count() > 0 && !b->released(); }
     bool canPause() const { return canPlay(); }
-    bool canSeek() const { return b->mediaActive() && b->duration() > 0; }
+    bool canSeek() const { return b->mediaActive() && b->duration() > 0 && b->seekable(); }
     bool canControl() const { return true; }
     QVariantMap properties() const;
 public slots:

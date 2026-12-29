@@ -43,6 +43,7 @@ ApplicationWindow {
         case "needed": return qsTr("Needs preparing for Chromecast")
         case "queued": return qsTr("Waiting to prepare for Chromecast")
         case "preparing": return qsTr("Preparing for Chromecast · %1%").arg(Math.floor(backend.castProgress*100))
+        case "streaming": return qsTr("Playing while converting · %1% · No seeking yet").arg(Math.floor(backend.castProgress*100))
         case "ready": return qsTr("Prepared for Chromecast")
         case "failed": return qsTr("Preparing for Chromecast failed")
         }
@@ -401,7 +402,7 @@ ApplicationWindow {
                             from: 0; to: Math.max(1,backend.duration)
                             // Held, the knob belongs to the hand and not to the clock.
                             Binding on value { value: backend.position; when: !timeline.pressed; restoreMode: Binding.RestoreNone }
-                            enabled: backend.mediaActive && backend.duration > 0
+                            enabled: backend.mediaActive && backend.duration > 0 && backend.seekable
                             property int heldLoad: -1
                             Accessible.name: qsTr("Playback position")
                             // Letting go after the next video has started must not move that one.
@@ -819,7 +820,7 @@ ApplicationWindow {
                         Label {
                             visible: !backend.localOutput; Layout.fillWidth: true; wrapMode: Text.WordWrap
                             text: win.sentences([qsTr("Chromecast chooses the video’s audio, subtitles and aspect. Stop uses the receiver’s idle screen."),
-                                backend.cueItem.castStatus && !["ok","unknown"].includes(backend.cueItem.castStatus) ? qsTr("This video is converted to a Chromecast-ready copy before playing; the original is untouched.") : "",
+                                backend.cueItem.castStatus && !["ok","unknown"].includes(backend.cueItem.castStatus) ? qsTr("This video is converted to a Chromecast-ready copy; the original is untouched.") : "",
                                 backend.volumeFixed ? qsTr("This receiver’s volume is set with the TV remote.") : ""])
                             color: theme.colors.light_foreground; font.pixelSize: win.small
                         }
