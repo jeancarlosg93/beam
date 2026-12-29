@@ -134,7 +134,7 @@ Try it with your screen, speakers or Chromecast before people arrive.
 
 - Beam plays local files; web addresses are not supported.
 - Blackout, standby images, speed, track choice and aspect work on connected displays, not on wireless receivers.
-- The automated tests use a headless player, a virtual display and simulated receivers. A real Chromecast was last tried in December 2026. **No real Fire TV or DLNA TV has been tried yet**, only simulated ones: Kodi on an emulated Android TV, three DLNA players on Linux, and the code of a Fire TV receiver app running on a computer.
+- The automated tests use a headless player, a virtual display and simulated receivers. A real Chromecast was last tried in December 2026. DLNA was tried then with Kodi on a real Chromecast with Google TV, and with simulated TVs. **No Fire TV and no TV with DLNA of its own has been tried yet.**
 - Beam speaks the language you pick in Omarchy: English, Arabic, Chinese (Simplified and Traditional), Danish, Dutch, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Portugal and Brazil), Russian, Spanish, Turkish, Ukrainian or Vietnamese. Any other shows English. Does something read wrong in yours? [Corrections](docs/guide.md#translations) are welcome.
 
 The [guide](docs/guide.md) explains every setting, the command line, the files Beam keeps, and how to build, test and package it. Found a problem? [Open an issue](https://github.com/jeancarlosg93/beam/issues).

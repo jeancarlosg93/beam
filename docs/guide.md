@@ -145,9 +145,9 @@ is reachable. Network loss cannot guarantee the remote picture stops immediately
 Automated coverage uses a simulated receiver and real local HTTP range requests.
 Tests with a real Chromecast in December 2026 also verified playing while converting,
 pause and resume, seeking while playing and paused, playing to the end, the finished
-copy, a conversion that stops halfway, and the message for a blocked port. Starting a
-cue later than its beginning was last tried in October 2026. Check picture,
-audio and reconnect behavior with the intended receiver before use in a screening.
+copy, a conversion that stops halfway, the message for a blocked port, and starting a
+cue later than its beginning. Check picture, audio and reconnect behavior with the
+intended receiver before use in a screening.
 
 ## Fire TV and DLNA TVs
 
@@ -190,20 +190,24 @@ What differs from a Chromecast:
 - If somebody stops the video with the TV's remote, Beam stops too, and Auto next does
   not go on. If another device sends the TV a video, Beam disconnects and leaves it be.
 
-TVs differ in how well they follow the standard. No real one has been tried with Beam
-yet. Besides the automated tests, Beam was tested in December 2026 with simulated ones:
+Receivers differ in how well they follow the standard. Besides the automated tests, Beam
+was tested in December 2026 with:
 
+- Kodi on a real Chromecast with Google TV: finding it, playing, starting later,
+  pausing, seeking while playing and paused, a converted file, playing to the end and
+  stopping. A camera confirmed the picture; nobody listened to the sound.
 - Kodi 21 on an emulated Android TV 11, on which Fire OS 8 is based.
 - Kodi, gmediarender and Rygel on Linux.
 - The DLNA code of Screenatic's Vega OS app running on a computer, behind a firewall
   with Omarchy's rules.
 
-Try your TV before people arrive.
+No Fire TV and no TV with DLNA of its own has been tried yet. Try yours before people
+arrive.
 
 ### Trying it without a TV
 
 [Kodi](https://kodi.tv) can stand in for one, on this computer or on another device of
-the same network. In its settings, under **Services → UPnP / DLNA**, turn on **Enable
+the same network, such as an Android TV. In its settings, under **Services → UPnP / DLNA**, turn on **Enable
 UPnP support** and **Allow remote control via UPnP**. Leave Kodi open and search for
 receivers in Beam; no firewall rule is needed if both run on the same computer.
 
