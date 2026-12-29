@@ -220,6 +220,15 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.0" date="2026-12-29">
+      <description>
+        <p>
+          Videos a Chromecast cannot play now start within seconds and are converted while they play. When a firewall
+          keeps the Chromecast from fetching the video, Beam says so and shows how to open the port.
+        </p>
+      </description>
+      <url>https://github.com/jeancarlosg93/beam/blob/master/docs/release-0.5.0.md</url>
+    </release>
     <release version="0.4.0" date="2026-12-24">
       <description>
         <p>
