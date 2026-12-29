@@ -1,7 +1,7 @@
 # Listing for OmaStore (https://github.com/KitsuneForgering/OmaStore).
 kind = "app"
 name = "Beam"
-summary = "Play videos fullscreen on a second monitor, TV or projector while you cue the next one in private. With blackout, playlists and Chromecast."
+summary = "Play videos fullscreen on a second monitor, TV or projector while you cue the next one in private. With blackout, playlists, Chromecast and DLNA TVs."
 categories = ["AudioVideo", "Video", "Player"]
 icon = "pkgbuild/beam.svg"
 screenshots = [
