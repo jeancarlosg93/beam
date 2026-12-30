@@ -11,4 +11,7 @@ inline void endWithBeam(QProcess &process) {
     if (::getppid() != beam)
       ::_exit(1); // Beam ended before the line above took effect.
   });
+  // With a modifier Qt uses fork(), whose child first waits for a word from
+  // Beam. If Beam ended just then, that copy of it would wait forever.
+  process.setUnixProcessParameters(QProcess::UnixProcessFlag::UseVFork);
 }
