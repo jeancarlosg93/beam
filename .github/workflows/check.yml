@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # With Omarchy's fonts, so that texts are as wide as on the desktop.
       - name: Dependencies
         run: >-

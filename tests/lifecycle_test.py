@@ -59,6 +59,15 @@ class LifecycleTests(unittest.TestCase):
                 pass
         return found
 
+    def described(self):
+        found = []
+        for pid in self.ours():
+            try:
+                found.append(Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode().strip())
+            except OSError:
+                pass
+        return found
+
     def stop_everything(self):
         for pid in self.ours():
             try:
@@ -104,7 +113,7 @@ class LifecycleTests(unittest.TestCase):
                 self.assertTrue(until(lambda: self.ours("mpv")), "the audience player did not start")
                 process.send_signal(ending)
                 process.wait(5)
-                self.assertEqual(until(lambda: not self.ours()), True, "a player outlived Beam")
+                self.assertTrue(until(lambda: not self.ours()), f"outlived Beam: {self.described()}")
                 if ending == signal.SIGTERM:
                     self.assertEqual(process.returncode, 0)
                     self.assertEqual(self.items(), ["One.mp4"])
