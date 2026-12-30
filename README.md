@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/39a48f17-fe75-4d1b-b71f-d3c8f3010e39
 
 Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, classrooms, talks and events: any time a laptop feeds a bigger screen, over a cable or your network. [mpv](https://mpv.io) plays the video; Beam is the control desk in front of it. It follows your Omarchy theme and language live.
 
-[What's new](#whats-new) · [Install](#install) · [First screening](#first-screening) · [Shortcuts](#shortcuts) · [Guide](docs/guide.md) · [Release notes](docs/release-0.6.0.md) · [Credits](#credits)
+[What's new](#whats-new) · [Install](#install) · [First screening](#first-screening) · [Shortcuts](#shortcuts) · [Guide](docs/guide.md) · [Release notes](docs/release-0.6.1.md) · [Credits](#credits)
 
 ## What's new
 
@@ -55,7 +55,7 @@ Beam is a desktop app for [Omarchy](https://omarchy.org), made for film nights, 
 On Omarchy (x86_64). It goes into `~/.local`, so it needs no admin rights:
 
 ```sh
-mkdir -p ~/.local && curl -fL https://github.com/jeancarlosg93/beam/releases/download/v0.6.0/beam-0.6.0-1-$(uname -m).pkg.tar.zst | tar --zstd -xf - -C ~/.local --strip-components=1 --keep-directory-symlink --no-overwrite-dir usr
+mkdir -p ~/.local && curl -fL https://github.com/jeancarlosg93/beam/releases/download/v0.6.1/beam-0.6.1-1-$(uname -m).pkg.tar.zst | tar --zstd -xf - -C ~/.local --strip-components=1 --keep-directory-symlink --no-overwrite-dir usr
 ```
 
 Then open **Beam** from the launcher. Omarchy already has everything Beam needs; update your system first if its Qt is older than 6.12. To update Beam, run the command of the newer release.
@@ -84,8 +84,8 @@ A Fire TV also needs a DLNA receiver app; [the guide](docs/guide.md#fire-tv-and-
 **pacman** installs for every user and brings mpv and Qt along, which suits Arch Linux without Omarchy:
 
 ```sh
-curl -LO https://github.com/jeancarlosg93/beam/releases/download/v0.6.0/beam-0.6.0-1-x86_64.pkg.tar.zst
-sudo pacman -U beam-0.6.0-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/jeancarlosg93/beam/releases/download/v0.6.1/beam-0.6.1-1-x86_64.pkg.tar.zst
+sudo pacman -U beam-0.6.1-1-x86_64.pkg.tar.zst
 ```
 
 **From source**, also on aarch64:
